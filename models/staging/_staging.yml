@@ -1,0 +1,138 @@
+version: 2
+
+models:
+  - name: stg_power_generation
+    description: >
+      Hourly generation, renamed and typed. Grain: one generation entity per hour.
+      Source anomalies are preserved and flagged instead of removed.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - cod_generation_entity_key
+              - dtm_power_generation
+    columns:
+      - name: cod_generation_entity_key
+        description: "{{ doc('col_cod_generation_entity_key') }}"
+        data_tests:
+          - not_null
+      - name: dtm_power_generation
+        description: "{{ doc('col_dtm_power_generation') }}"
+        data_tests:
+          - not_null
+      - name: cod_operational_modality
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('ons_operational_modalities')
+                field: cod_operational_modality
+      - name: val_power_generation_raw
+        description: val_geracao exactly as published.
+      - name: val_power_generation
+        description: "{{ doc('col_val_power_generation') }}"
+        data_tests:
+          - not_null:
+              config:
+                severity: warn
+      - name: is_val_power_generation_missing
+        description: "{{ doc('col_is_val_power_generation_missing') }}"
+      - name: is_val_power_generation_negative
+        description: "{{ doc('col_is_val_power_generation_negative') }}"
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [false]
+              config:
+                severity: warn
+
+  - name: stg_production_plants
+    description: >
+      modalidade_usina, renamed and typed. Grain: one source record; a plant can
+      have several (operation center / connection point / authorized power).
+    columns:
+      - name: cod_plant_record_key
+        description: Hash of the whole source record.
+        data_tests:
+          - unique
+          - not_null
+      - name: cod_plant_entity_key
+        description: "{{ doc('col_cod_plant_entity_key') }}"
+        data_tests:
+          - not_null
+      - name: dsc_plant_name
+        data_tests:
+          - not_null
+      - name: id_aneel_generation_enterprise
+        description: CEG. Not null per dictionary, but the source has exceptions.
+        data_tests:
+          - not_null:
+              config:
+                severity: warn
+      - name: cod_operational_modality
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('ons_operational_modalities')
+                field: cod_operational_modality
+      - name: id_aneel_status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['A', 'I', 'P', 'C', 'O']
+      - name: val_authorized_power_mw
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+              config:
+                severity: warn
+
+  - name: stg_aneel_generation_enterprises
+    description: >
+      ANEEL SIGA generation enterprises, renamed and typed. Grain: one source
+      record. Coordinates are parsed from text (comma decimal) and flagged by
+      is_valid_coordinate (inside Brazil's bounding box); invalid ones are kept.
+    columns:
+      - name: id_aneel_generation_enterprise
+        description: CEG, cleaned like in stg_production_plants.
+        data_tests:
+          - not_null:
+              config:
+                severity: warn
+      - name: id_aneel_ceg_core
+        description: CEG core (6 digits + check digit), used as fallback match key.
+      - name: val_latitude
+        description: Latitude in decimal degrees as published (may be invalid).
+      - name: val_longitude
+        description: Longitude in decimal degrees as published (may be invalid).
+      - name: is_valid_coordinate
+        description: Latitude/longitude parsed and inside Brazil's bounding box.
+        data_tests:
+          - not_null
+
+  - name: stg_epe_power_plants
+    description: >
+      EPE WebMap power plant points, renamed and typed. Grain: one point
+      (layer + feature). Coordinates flagged by is_valid_coordinate (inside
+      Brazil's bounding box); invalid ones are kept.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - layer_id
+              - objectid
+    columns:
+      - name: id_aneel_generation_enterprise
+        description: CEG, cleaned like in stg_production_plants.
+        data_tests:
+          - not_null:
+              config:
+                severity: warn
+      - name: dsc_status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Existing', 'Planned']
+      - name: is_valid_coordinate
+        data_tests:
+          - not_null

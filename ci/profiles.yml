@@ -1,0 +1,9 @@
+# dbt profile used by CI (DBT_PROFILES_DIR=ci). The database path comes from
+# ONS_DB_PATH, the same variable the ingestion scripts use.
+ons_data:
+  target: ci
+  outputs:
+    ci:
+      type: duckdb
+      path: "{{ env_var('ONS_DB_PATH', 'data/ci.duckdb') }}"
+      threads: 4

@@ -1,15 +1,23 @@
-with staging_data as (
-    select * from {{ ref('stg_power_generation') }} -- your renamed model
-), 
-max_date AS (
-    select max(dtm_power_generation) AS dtm_power_generation
-    from {{ ref('stg_power_generation') }} -- your renamed model
+{#
+    Snapshot of the latest published hour: every entity with a record at the
+    global maximum timestamp. Entities that did not report at that exact hour
+    are intentionally not included (this is not "latest value per entity").
+#}
+with generation as (
+
+    select *
+    from {{ ref('fct_power_generation') }}
+
+),
+
+latest_hour as (
+
+    select max(dtm_power_generation) as dtm_power_generation
+    from generation
+
 )
 
-select 
-    SD.dtm_power_generation,
-    SD.cod_generation_entity_key,
-    SD.val_power_generation
-from staging_data AS SD
-INNER JOIN max_date AS MD
-    ON SD.dtm_power_generation = MD.dtm_power_generation
+select generation.*
+from generation
+inner join latest_hour
+    on generation.dtm_power_generation = latest_hour.dtm_power_generation

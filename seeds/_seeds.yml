@@ -1,0 +1,37 @@
+version: 2
+
+seeds:
+  - name: aneel_status
+    description: >
+      ANEEL plant status codes (sts_aneel), as documented in
+      DicionarioDados_Modalidade_Operacao_Usina: A (ativo), I (inativo),
+      P (previsto), C (cancelado), O (outros).
+    config:
+      column_types:
+        cod_aneel_status: varchar
+        dsc_aneel_status: varchar
+    columns:
+      - name: cod_aneel_status
+        data_tests:
+          - unique
+          - not_null
+
+  - name: ons_operational_modalities
+    description: >
+      Operational modalities found in both ONS datasets. Per
+      DicionarioDados_GeracaoPorUsina, the generation dataset also reports
+      aggregated entities that do not exist plant-by-plant in modalidade_usina:
+      "Conjuntos" (groups of Tipo II-C plants defined in Ajustamentos Operativos)
+      and groups of small plants (Tipo III, no relationship with ONS, values are
+      generation forecasts). is_forecast is empty where the dictionary does not say.
+    config:
+      column_types:
+        cod_operational_modality: varchar
+        dsc_entity_category: varchar
+        is_aggregated_entity: boolean
+        is_forecast: boolean
+    columns:
+      - name: cod_operational_modality
+        data_tests:
+          - unique
+          - not_null

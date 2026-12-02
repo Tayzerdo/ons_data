@@ -1,0 +1,9 @@
+# Tool configuration only (the project is not packaged).
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+include = ["ingestion/**/*.py", "ci/**/*.py"]
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, isort, bugbear, pyupgrade
+select = ["E", "F", "I", "B", "UP"]

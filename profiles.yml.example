@@ -1,0 +1,9 @@
+# Copy to ~/.dbt/profiles.yml (or set DBT_PROFILES_DIR) before running dbt.
+# The path is relative to the directory where dbt is executed (project root).
+ons_data:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "data/ons_data.duckdb"
+      threads: 4

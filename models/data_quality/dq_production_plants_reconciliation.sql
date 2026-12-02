@@ -1,64 +1,71 @@
-WITH production_plants AS (
+{#
+    Grain: one current generation entity, plus one row per production plant not
+    matched by any generation entity.
 
-    SELECT DISTINCT
-        dsc_plant_name,
-        id_ons_plant,
-        id_aneel_generation_enterprise,
-        dsc_aneel_status
-    FROM {{ ref('stg_production_plants') }}
+    Aggregated generation entities (plant clusters, small-plant / MMGD groups)
+    are expected to have no counterpart in modalidade_usina and get their own
+    presence category, so they are not counted as reconciliation failures.
+#}
+with generation_entities as (
+
+    select *
+    from {{ ref('dim_power_generation_information') }}
+    where is_current
 
 ),
 
-power_generation AS (
+plants as (
 
-    SELECT DISTINCT
-        dsc_plant_name,
-        id_ons_plant,
-        id_aneel_generation_enterprise,
-        null as dsc_aneel_status
-    FROM {{ ref('stg_power_generation') }}
+    select *
+    from {{ ref('dim_production_plants') }}
+
+),
+
+generation_side as (
+
+    select
+        generation_entities.cod_generation_entity_key,
+        generation_entities.cod_plant_entity_key,
+        coalesce(plants.dsc_plant_name, generation_entities.dsc_plant_name) as dsc_plant_name,
+        generation_entities.id_ons_plant,
+        generation_entities.id_aneel_generation_enterprise,
+        plants.dsc_aneel_status,
+        generation_entities.dsc_entity_category,
+        generation_entities.dsc_plant_match_method,
+        case
+            when generation_entities.cod_plant_entity_key is not null
+                then 'Both'
+            when generation_entities.is_aggregated_entity
+                then 'Only generation (aggregated entity, expected)'
+            else 'Only generation'
+        end as dsc_plant_presence
+    from generation_entities
+    left join plants
+        on generation_entities.cod_plant_entity_key = plants.cod_plant_entity_key
+
+),
+
+plant_side as (
+
+    select
+        null as cod_generation_entity_key,
+        plants.cod_plant_entity_key,
+        plants.dsc_plant_name,
+        plants.id_ons_plant,
+        plants.id_aneel_generation_enterprise,
+        plants.dsc_aneel_status,
+        null as dsc_entity_category,
+        null as dsc_plant_match_method,
+        'Only plants' as dsc_plant_presence
+    from plants
+    where not exists (
+        select 1
+        from generation_entities
+        where generation_entities.cod_plant_entity_key = plants.cod_plant_entity_key
+    )
 
 )
 
-SELECT
-
-    COALESCE(
-        PP.dsc_plant_name,
-        PG.dsc_plant_name
-    ) AS dsc_plant_name,
-
-    COALESCE(
-        PP.dsc_aneel_status,
-        PG.dsc_aneel_status
-    ) AS dsc_aneel_status,
-
-    COALESCE(
-        PP.id_ons_plant,
-        PG.id_ons_plant
-    ) AS id_ons_plant,
-
-    COALESCE(
-        PP.id_aneel_generation_enterprise,
-        PG.id_aneel_generation_enterprise
-    ) AS id_aneel_generation_enterprise,
-
-    CASE
-        WHEN PP.dsc_plant_name IS NOT NULL
-         AND PG.dsc_plant_name IS NOT NULL
-            THEN 'Both'
-
-        WHEN PP.dsc_plant_name IS NOT NULL
-         AND PG.dsc_plant_name IS NULL
-            THEN 'Only plants'
-
-        WHEN PP.dsc_plant_name IS NULL
-         AND PG.dsc_plant_name IS NOT NULL
-            THEN 'Only generation'
-    END AS dsc_plant_presence
-
-FROM production_plants AS PP
-
-FULL OUTER JOIN power_generation AS PG
-    ON PP.id_aneel_generation_enterprise = PG.id_aneel_generation_enterprise
-    AND PP.id_ons_plant = PG.id_ons_plant
---order by 4
+select * from generation_side
+union all
+select * from plant_side

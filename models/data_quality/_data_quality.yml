@@ -1,0 +1,18 @@
+version: 2
+
+models:
+  - name: dq_production_plants_reconciliation
+    description: >
+      Presence of each entity in the generation and production plant sources.
+      Aggregated generation entities are expected to exist only in generation.
+  - name: dq_reconciliation_overview
+    description: Number and share of records per presence category.
+  - name: dq_id_completeness
+    description: Missing ONS id / CEG per presence category.
+  - name: dq_val_power_generation_completeness
+    description: Hours where less than 95% of records have a generation value.
+  - name: dq_plant_location_coverage
+    description: >
+      Production plants per location source (ANEEL SIGA / EPE WebMap), match
+      method (CEG / CEG core / Not matched) and precision (Coordinate / State), with plants whose SIGA state differs
+      from the ONS state.

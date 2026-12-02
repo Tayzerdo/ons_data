@@ -1,0 +1,6 @@
+cod_aneel_status,dsc_aneel_status
+A,Active
+I,Inactive
+P,Planned
+C,Cancelled
+O,Other
