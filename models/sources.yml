@@ -82,3 +82,62 @@ sources:
 
       - name: ingestion_control
         description: One row per loaded source file with its ETag, used for incremental loads.
+
+  - name: aneel_raw
+    schema: raw
+    description: >
+      Raw ANEEL open data loaded by ingestion/extract_siga.py. Values are kept
+      as published (text) plus lineage columns (source_file, source_location,
+      source_sha256, source_loaded_at).
+
+    tables:
+      - name: siga_empreendimentos
+        description: >
+          SIGA - Sistema de Informações de Geração da ANEEL. One row per
+          generation enterprise registered at ANEEL, with CEG, phase,
+          municipalities and coordinates. Current state only (replaced on load).
+        columns:
+          - name: codceg
+            description: ANEEL generation enterprise code (CEG), e.g. UHE.PH.MG.002535-6.01.
+          - name: nomempreendimento
+            description: Enterprise name.
+          - name: sigufprincipal
+            description: Main state (UF) of the enterprise.
+          - name: dscfaseusina
+            description: Plant phase (operation, construction, ...).
+          - name: dscmuninicpios
+            description: Municipalities where the enterprise is located (column name as published).
+          - name: numcoordnempreendimento
+            description: Latitude in decimal degrees (comma as decimal separator).
+          - name: numcoordeempreendimento
+            description: Longitude in decimal degrees (comma as decimal separator).
+
+  - name: epe_raw
+    schema: raw
+    description: >
+      Raw EPE (Empresa de Pesquisa Energética) WebMap data loaded by
+      ingestion/extract_epe_plants.py, plus lineage (source_url, source_loaded_at).
+
+    tables:
+      - name: epe_power_plants
+        description: >
+          Existing and planned power plants of the EPE WebMap (one point layer
+          per source and status), with ANEEL CEG and WGS84 coordinates. Current
+          state only (replaced on load). Layer attributes kept in attributes_json.
+        columns:
+          - name: layer_id
+            description: ArcGIS layer id.
+          - name: layer_name
+            description: Layer name, e.g. "Wind - Existing Power Plants".
+          - name: dsc_status
+            description: Existing or Planned (from the layer name).
+          - name: objectid
+            description: Feature id within the layer.
+          - name: ceg
+            description: ANEEL CEG, e.g. EOL.CV.BA.050845-4.01.
+          - name: nome
+            description: Plant name.
+          - name: longitude
+            description: Longitude (WGS84, decimal degrees).
+          - name: latitude
+            description: Latitude (WGS84, decimal degrees).

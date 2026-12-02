@@ -48,6 +48,8 @@ dbt deps
 # 1. Ingestion (run from the project root)
 python -m ingestion.extract_generation          # incremental: only new/changed files
 python -m ingestion.extract_modalidade
+python -m ingestion.extract_epe_plants          # optional: plant coordinates (EPE WebMap)
+python -m ingestion.extract_siga                # optional: plant coordinates (ANEEL SIGA)
 
 # 2. Transformation and tests
 dbt build                                       # seeds, snapshot, models and tests
@@ -66,6 +68,8 @@ dbt source freshness
 | ----------------------- | ----------------------------------------- | ---------- |
 | `raw.generation`        | Geração por Usina em Base Horária         | [DicionarioDados_GeracaoPorUsina.pdf](https://ons-aws-prod-opendata.s3.amazonaws.com/dataset/geracao_usina_2_ho/DicionarioDados_GeracaoPorUsina.pdf) |
 | `raw.modalidade_usina`  | Modalidade de Operação da Usina           | [DicionarioDados_Modalidade_Operacao_Usina.pdf](https://ons-aws-prod-opendata.s3.amazonaws.com/dataset/modalidade_usina/DicionarioDados_Modalidade_Operacao_Usina.pdf) |
+| `raw.siga_empreendimentos` | ANEEL SIGA – Sistema de Informações de Geração (CEG, municipalities, coordinates) | [ANEEL open data](https://dadosabertos.aneel.gov.br/dataset/siga-sistema-de-informacoes-de-geracao-da-aneel) |
+| `raw.epe_power_plants` | EPE WebMap – existing and planned power plants (CEG, coordinates) | [EPE WebMap](https://gisepeprd2.epe.gov.br/WebMapEPE/) |
 | `raw.ingestion_control` | One row per loaded file (ETag, row count) | — |
 
 Generation data uses yearly files for 2000–2021 and monthly files from 2022 onward. ONS re-publishes historical files: the ingestion compares each file's S3 ETag with `raw.ingestion_control` and replaces the rows of changed files atomically.
@@ -120,6 +124,16 @@ Main columns: `cod_generation_entity_version_key`, `cod_generation_entity_key`, 
 
 `modalidade_usina` has one record per plant × operation center × connection point × authorized power. The dimension is at plant grain (`cod_plant_entity_key`): operation centers and connection points are listed, authorized power is given as min/max, and `has_conflicting_attributes` flags plants whose records disagree. The record-level data is in `stg_production_plants`.
 
+### Optional: `dim_production_plant_locations`
+
+Plant coordinates, one row per located plant, kept apart from `dim_production_plants` so the main pipeline never depends on external portals. Left join it on `cod_plant_entity_key`; plants not listed are placed by `id_state` (aggregated generation entities have no plant and are always mapped by state).
+
+- Sources, in priority order: **ANEEL SIGA** (official registry, also gives municipalities) and **EPE WebMap** (ArcGIS point layers of existing and planned plants). `dsc_location_source` says which one was used.
+- Match by full CEG, then by CEG core (6 digits + check digit, only when unique in the source).
+- Coordinates outside Brazil's bounding box are discarded; `has_state_mismatch` flags plants whose SIGA state differs from the ONS state.
+- Coverage: `data_quality.dq_plant_location_coverage`. With EPE alone, about half of the plants in `modalidade_usina` are located, covering 92–100% of 2025 generation of individual plants per plant type.
+- Both sources are optional: when a service is unreachable the ingestion logs a warning, keeps the previous load and exits successfully (`--strict` to fail); a source never loaded is treated as empty (macro `optional_source`). `extract_siga --file <path>` loads a CSV downloaded in a browser. Skip the whole chain with `dbt build --exclude tag:plant_location`.
+
 ### Dimension: `dim_time`
 
 Hourly calendar covering the full years present in the fact. Calendar year/month/quarter and ISO year/week are separate columns.
@@ -157,8 +171,8 @@ Monitoring views in the `data_quality` schema (tag `data_quality`): reconciliati
 ```text
 ons_data/
 ├── data/                 # local DuckDB database (not committed)
-├── ingestion/            # Python ingestion (S3 listing, incremental loads)
-├── macros/               # entity_key, clean_id, generate_schema_name
+├── ingestion/            # Python ingestion (ONS S3 incremental loads; optional ANEEL/EPE locations)
+├── macros/               # entity_key, clean_id, optional_source, generate_schema_name
 ├── models/
 │   ├── staging/
 │   ├── intermediate/

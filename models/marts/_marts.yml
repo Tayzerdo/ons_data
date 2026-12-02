@@ -99,6 +99,47 @@ models:
         data_tests:
           - not_null
 
+  - name: dim_production_plant_locations
+    description: >
+      Optional location of production plants (ANEEL SIGA, then EPE WebMap),
+      one row per plant with a valid coordinate. Left join from dim_production_plants on
+      cod_plant_entity_key; plants not listed are located by id_state. The
+      pipeline builds without it (empty table when no location source was loaded); skip it
+      with --exclude tag:plant_location.
+    columns:
+      - name: cod_plant_entity_key
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_production_plants')
+                field: cod_plant_entity_key
+      - name: val_latitude
+        description: Latitude in decimal degrees.
+        data_tests:
+          - not_null
+      - name: val_longitude
+        description: Longitude in decimal degrees.
+        data_tests:
+          - not_null
+      - name: dsc_location_source
+        description: Source of the coordinate (ANEEL SIGA or EPE WebMap).
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['ANEEL SIGA', 'EPE WebMap']
+      - name: dsc_location_match_method
+        description: How the plant was found in the source (CEG or CEG core).
+      - name: id_location_ceg
+        description: CEG of the matched point in the source.
+      - name: dsc_municipalities
+        description: Municipalities (ANEEL SIGA only).
+      - name: dsc_plant_phase
+        description: Plant phase in SIGA, or Existing / Planned in EPE.
+      - name: has_state_mismatch
+        description: SIGA main state differs from the ONS state (check the coordinate).
+
   - name: dim_time
     description: Hourly calendar covering the full years present in the fact table.
     columns:

@@ -86,3 +86,53 @@ models:
                 min_value: 0
               config:
                 severity: warn
+
+  - name: stg_aneel_generation_enterprises
+    description: >
+      ANEEL SIGA generation enterprises, renamed and typed. Grain: one source
+      record. Coordinates are parsed from text (comma decimal) and flagged by
+      is_valid_coordinate (inside Brazil's bounding box); invalid ones are kept.
+    columns:
+      - name: id_aneel_generation_enterprise
+        description: CEG, cleaned like in stg_production_plants.
+        data_tests:
+          - not_null:
+              config:
+                severity: warn
+      - name: id_aneel_ceg_core
+        description: CEG core (6 digits + check digit), used as fallback match key.
+      - name: val_latitude
+        description: Latitude in decimal degrees as published (may be invalid).
+      - name: val_longitude
+        description: Longitude in decimal degrees as published (may be invalid).
+      - name: is_valid_coordinate
+        description: Latitude/longitude parsed and inside Brazil's bounding box.
+        data_tests:
+          - not_null
+
+  - name: stg_epe_power_plants
+    description: >
+      EPE WebMap power plant points, renamed and typed. Grain: one point
+      (layer + feature). Coordinates flagged by is_valid_coordinate (inside
+      Brazil's bounding box); invalid ones are kept.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - layer_id
+              - objectid
+    columns:
+      - name: id_aneel_generation_enterprise
+        description: CEG, cleaned like in stg_production_plants.
+        data_tests:
+          - not_null:
+              config:
+                severity: warn
+      - name: dsc_status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Existing', 'Planned']
+      - name: is_valid_coordinate
+        data_tests:
+          - not_null
