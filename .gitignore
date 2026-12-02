@@ -17,4 +17,5 @@ venv/
 # OS & Environment files
 .DS_Store
 .env
-profiles.yml
+/profiles.yml
+.user.yml
