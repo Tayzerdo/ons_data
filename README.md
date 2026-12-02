@@ -1,5 +1,9 @@
 # ONS Hourly Generation Data Platform
 
+[![CI](https://github.com/Tayzerdo/ons_data/actions/workflows/ci.yml/badge.svg)](https://github.com/Tayzerdo/ons_data/actions/workflows/ci.yml)
+
+**[Browse the data catalog (dbt docs)](https://tayzerdo.github.io/ons_data/)**: every model, column and test, with lineage.
+
 ## Project Overview
 
 This project builds a data pipeline using hourly electricity generation data from the Brazilian National Electric System Operator (ONS).
@@ -40,6 +44,8 @@ Each dbt layer is built in its own DuckDB schema: `staging`, `intermediate`, `ma
 
 ## Getting Started
 
+Requires Python 3.11+.
+
 ```bash
 pip install -r requirements.txt
 cp profiles.yml.example ~/.dbt/profiles.yml   # if you don't have an ons_data profile yet
@@ -57,6 +63,27 @@ dbt source freshness
 ```
 
 `extract_generation` options: `--dry-run` (list files that would be loaded) and `--full-refresh` (reload everything). Set `ONS_DB_PATH` to use another database file.
+
+---
+
+## CI/CD
+
+GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on every pull request and push to `main`:
+
+1. **Lint**: `ruff check` and `ruff format --check` on the Python code.
+2. **dbt build on sample data**: `ci/load_fixtures.py` loads a small sample of the raw tables (`ci/fixtures/`, about 1,000 generation rows covering every entity category, plant match path and an SCD2 version change) into a fresh DuckDB, then `dbt build` runs every seed, snapshot, model and test.
+3. **Publish docs** (push to `main` only): the dbt documentation site is deployed to GitHub Pages.
+
+Run the same checks locally:
+
+```bash
+pip install -r requirements-dev.txt
+ruff check . && ruff format --check .
+ONS_DB_PATH=data/ci.duckdb python ci/load_fixtures.py
+ONS_DB_PATH=data/ci.duckdb DBT_PROFILES_DIR=ci dbt build
+```
+
+Regenerate the sample from a full local database with `python ci/make_fixtures.py`.
 
 ---
 
@@ -170,10 +197,13 @@ Monitoring views in the `data_quality` schema (tag `data_quality`): reconciliati
 
 ```text
 ons_data/
+├── .github/workflows/    # CI/CD (lint, dbt build on sample data, docs to GitHub Pages)
+├── ci/                   # CI dbt profile and raw-data sample (fixtures)
 ├── data/                 # local DuckDB database (not committed)
 ├── ingestion/            # Python ingestion (ONS S3 incremental loads; optional ANEEL/EPE locations)
 ├── macros/               # entity_key, clean_id, optional_source, generate_schema_name
 ├── models/
+│   ├── docs/             # doc blocks: overview page and shared column definitions
 │   ├── staging/
 │   ├── intermediate/
 │   ├── marts/
@@ -203,6 +233,7 @@ ons_data/
 - Defined the production plant grain and built the plant-level dimension.
 - History of `modalidade_usina` with a dbt snapshot.
 - Data quality tests aligned with the source dictionaries.
+- CI/CD: lint and full dbt build on sample data for every change; dbt docs published to GitHub Pages.
 
 ### Backlog
 
@@ -210,7 +241,7 @@ ons_data/
 - Add Airflow orchestration.
 - Improve pipeline monitoring and alerting.
 - Build Tableau dashboards on top of the validated analytical models.
-- Add Docker and CI/CD support.
+- Add Docker support.
 
 ## Project Goal
 
