@@ -1,0 +1,10 @@
+cod_operational_modality,dsc_entity_category,is_aggregated_entity,is_forecast
+TIPO I,Individual plant,false,false
+TIPO II-A,Individual plant,false,false
+TIPO II-B,Individual plant,false,false
+TIPO II-C,Individual plant,false,false
+TIPO III,Individual plant,false,false
+TIPO III (EM DIT),Individual plant,false,false
+Conjunto de Usinas,Plant cluster (Tipo II-C plants),true,false
+Pequenas Usinas (Tipo III),Small plants group (Tipo III plants),true,true
+Pequenas Usinas (MMGD),Distributed generation group (MMGD),true,

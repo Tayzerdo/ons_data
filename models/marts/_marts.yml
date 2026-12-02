@@ -1,0 +1,108 @@
+version: 2
+
+models:
+  - name: fct_power_generation
+    description: >
+      Hourly power generation. Grain: one generation entity per hour.
+      Join dim_power_generation_information on cod_generation_entity_version_key
+      and dim_time on dtm_power_generation = dtm_date.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - cod_generation_entity_key
+              - dtm_power_generation
+      - dbt_utils.equal_rowcount:
+          arguments:
+            compare_model: ref('stg_power_generation')
+    columns:
+      - name: dtm_power_generation
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_time')
+                field: dtm_date
+      - name: cod_generation_entity_version_key
+        description: Dimension version valid at that hour.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_power_generation_information')
+                field: cod_generation_entity_version_key
+      - name: cod_generation_entity_key
+        data_tests:
+          - not_null
+      - name: val_power_generation
+        description: Generation in MWmed (NULL when missing in the source).
+
+  - name: fct_power_generation_current
+    description: >
+      All entities reported at the latest published hour of the fact table
+      (a global snapshot, not the latest value of each entity).
+    columns:
+      - name: cod_generation_entity_version_key
+        data_tests:
+          - not_null
+      - name: dtm_power_generation
+        data_tests:
+          - not_null
+
+  - name: dim_power_generation_information
+    description: >
+      Generation entity versions (SCD2). A new version starts when name, plant
+      type, fuel, operational modality, subsystem id, state id or ids change.
+      dtm_valid_to is exclusive and NULL for the current version.
+    columns:
+      - name: cod_generation_entity_version_key
+        data_tests:
+          - unique
+          - not_null
+      - name: cod_generation_entity_key
+        data_tests:
+          - not_null
+      - name: dsc_entity_category
+        description: Individual plant or aggregated entity (seed ons_operational_modalities).
+        data_tests:
+          - not_null
+      - name: cod_plant_entity_key
+        description: Matched production plant (NULL when not matched).
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_production_plants')
+                field: cod_plant_entity_key
+      - name: dsc_plant_match_method
+        data_tests:
+          - accepted_values:
+              arguments:
+                values:
+                  - 'ONS id and CEG'
+                  - 'CEG'
+                  - 'ONS id'
+                  - 'Not matched'
+                  - 'Not applicable (aggregated entity)'
+
+  - name: dim_production_plants
+    description: >
+      Production plants from modalidade_usina at plant grain. Multi-valued
+      attributes (operation centers, connection points) are listed; authorized
+      power is given as min/max; has_conflicting_attributes flags plants whose
+      source records disagree.
+    columns:
+      - name: cod_plant_entity_key
+        data_tests:
+          - unique
+          - not_null
+      - name: dsc_plant_name
+        data_tests:
+          - not_null
+
+  - name: dim_time
+    description: Hourly calendar covering the full years present in the fact table.
+    columns:
+      - name: dtm_date
+        data_tests:
+          - unique
+          - not_null

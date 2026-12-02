@@ -15,11 +15,32 @@ clean-targets:
   - "target"
   - "dbt_packages"
 
+# Each layer is built in its own DuckDB schema (see macros/generate_schema_name.sql).
 models:
   ons_data:
 
     staging:
+      +schema: staging
+      +materialized: view
+
+    intermediate:
+      +schema: intermediate
       +materialized: view
 
     marts:
+      +schema: marts
       +materialized: table
+
+    # Monitoring views. Exclude them with: dbt build --exclude tag:data_quality
+    data_quality:
+      +schema: data_quality
+      +materialized: view
+      +tags: ["data_quality"]
+
+seeds:
+  ons_data:
+    +schema: reference
+
+snapshots:
+  ons_data:
+    +schema: snapshots

@@ -1,14 +1,13 @@
-WITH data AS (
-    SELECT *
-    FROM {{ ref('dq_production_plants_reconciliation') }}
+with reconciliation as (
+
+    select *
+    from {{ ref('dq_production_plants_reconciliation') }}
+
 )
 
-SELECT 
+select
     dsc_plant_presence,
-    count(*) AS val_plants_num,
-    ROUND( 
-        100 * count(*) / SUM(COUNT(*)) OVER() 
-    , 2) AS pct_records
-FROM data
+    count(*) as num_records,
+    round(100 * count(*) / sum(count(*)) over (), 2) as pct_records
+from reconciliation
 group by dsc_plant_presence
-order by val_plants_num desc

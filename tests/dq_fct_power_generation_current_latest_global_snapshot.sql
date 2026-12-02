@@ -1,20 +1,24 @@
+-- fct_power_generation_current must contain exactly one hour: the latest one
+-- of the full fact table.
+with current_snapshot as (
 
-WITH fct_power_generation_current AS (
-    SELECT
-        MAX(dtm_power_generation) AS max_date,
-        COUNT(DISTINCT dtm_power_generation) AS row_count
-    FROM {{ ref('fct_power_generation_current') }}
+    select
+        max(dtm_power_generation) as dtm_max,
+        count(distinct dtm_power_generation) as num_hours
+    from {{ ref('fct_power_generation_current') }}
+
 ),
-stg_power_generation AS (
-    SELECT
-        MAX(dtm_power_generation) AS max_date
-    FROM {{ ref('stg_power_generation') }}
+
+full_fact as (
+
+    select max(dtm_power_generation) as dtm_max
+    from {{ ref('fct_power_generation') }}
+
 )
 
-SELECT FPGC.max_date
-FROM fct_power_generation_current FPGC
-CROSS JOIN stg_power_generation SPG
-WHERE
-    FPGC.max_date <> SPG.max_date
-    OR FPGC.row_count <> 1
-    OR SPG.max_date IS NULL
+select current_snapshot.dtm_max
+from current_snapshot
+cross join full_fact
+where current_snapshot.dtm_max is distinct from full_fact.dtm_max
+   or current_snapshot.num_hours <> 1
+   or full_fact.dtm_max is null

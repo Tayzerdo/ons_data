@@ -8,6 +8,12 @@ logs/
 *.duckdb.wal
 data/*.duckdb
 
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
 # OS & Environment files
 .DS_Store
 .env

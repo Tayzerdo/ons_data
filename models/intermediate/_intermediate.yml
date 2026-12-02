@@ -1,0 +1,21 @@
+version: 2
+
+models:
+  - name: int_production_plants
+    description: Production plants at plant grain (one row per cod_plant_entity_key).
+    columns:
+      - name: cod_plant_entity_key
+        data_tests:
+          - unique
+          - not_null
+
+  - name: int_generation_entity_versions
+    description: SCD2 versions of generation entities built with gaps-and-islands.
+
+  - name: int_generation_entity_plant_match
+    description: Best production plant match for each generation entity.
+    columns:
+      - name: cod_generation_entity_key
+        data_tests:
+          - unique
+          - not_null

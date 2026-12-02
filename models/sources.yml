@@ -3,11 +3,82 @@ version: 2
 sources:
   - name: ons_raw
     schema: raw
-    description: "Raw data ingested from ONS into DuckDB."
+    description: >
+      Raw ONS open data loaded by the Python ingestion (ingestion/). Values are
+      kept as published (text) plus lineage columns (source_file, source_etag,
+      source_last_modified, source_loaded_at).
 
     tables:
       - name: generation
-        description: "Hourly power generation by plant from ONS."
+        description: >
+          Geração por Usina em Base Horária (DicionarioDados_GeracaoPorUsina v1.2).
+          Verified hourly generation of plants, plant clusters ("Conjuntos" of
+          Tipo II-C plants) and groups of small plants (Tipo III, forecast values).
+          Loaded incrementally per source file (see raw.ingestion_control).
+        config:
+          loaded_at_field: din_instante
+          freshness:
+            warn_after: {count: 45, period: day}
+            error_after: {count: 90, period: day}
+        columns:
+          - name: din_instante
+            description: Reference timestamp (hourly). Not null per dictionary.
+            data_tests:
+              - not_null
+          - name: id_subsistema
+            description: Subsystem id.
+          - name: nom_subsistema
+            description: Subsystem name.
+          - name: id_estado
+            description: State (UF) where the plant is located.
+          - name: nom_estado
+            description: State name.
+          - name: cod_modalidadeoperacao
+            description: Plant operational modality (nullable per dictionary).
+          - name: nom_tipousina
+            description: Plant type.
+          - name: nom_tipocombustivel
+            description: Fuel type.
+          - name: nom_usina
+            description: Plant name.
+          - name: id_ons
+            description: ONS identifier (up to 32 chars). Not null per dictionary.
+          - name: ceg
+            description: ANEEL generation enterprise code (CEG). Nullable.
+          - name: val_geracao
+            description: >
+              Generation in MWmed. Per dictionary: not null, zero allowed,
+              negative not allowed. Stored as text in raw.
+          - name: source_file
+            description: ONS file the row was loaded from.
+            data_tests:
+              - not_null
 
       - name: modalidade_usina
-        description: "Power plant modality classification from ONS."
+        description: >
+          Modalidade de Operação da Usina (DicionarioDados_Modalidade_Operacao_Usina
+          v1.2). Current state only; history is kept by snp_modalidade_usina.
+        columns:
+          - name: nom_usina
+            description: Plant name.
+          - name: ceg
+            description: ANEEL CEG. Not null per dictionary.
+          - name: nom_modalidadeoperacao
+            description: Operational modality (Tipo I, II-A, II-B, II-C, III).
+          - name: val_potenciaautorizada
+            description: Authorized nominal power in MW (nullable, not negative).
+          - name: sgl_centrooperacao
+            description: Operation center.
+          - name: nom_pontoconexao
+            description: Connection point (nullable).
+          - name: id_estado
+            description: State (UF).
+          - name: nom_estado
+            description: State name.
+          - name: sts_aneel
+            description: ANEEL status A/I/P/C/O (nullable).
+          - name: id_ons
+            description: ONS plant identifier (6 chars, space padded).
+
+      - name: ingestion_control
+        description: One row per loaded source file with its ETag, used for incremental loads.
