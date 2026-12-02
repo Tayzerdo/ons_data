@@ -13,11 +13,11 @@ models:
               - dtm_power_generation
     columns:
       - name: cod_generation_entity_key
-        description: Analytical entity key (see macros/entity_key.sql).
+        description: "{{ doc('col_cod_generation_entity_key') }}"
         data_tests:
           - not_null
       - name: dtm_power_generation
-        description: Generation hour (ONS local time, no time zone).
+        description: "{{ doc('col_dtm_power_generation') }}"
         data_tests:
           - not_null
       - name: cod_operational_modality
@@ -29,15 +29,15 @@ models:
       - name: val_power_generation_raw
         description: val_geracao exactly as published.
       - name: val_power_generation
-        description: Generation in MWmed; NULL when the source value is empty.
+        description: "{{ doc('col_val_power_generation') }}"
         data_tests:
           - not_null:
               config:
                 severity: warn
       - name: is_val_power_generation_missing
-        description: Source value empty (the dictionary says it should never be).
+        description: "{{ doc('col_is_val_power_generation_missing') }}"
       - name: is_val_power_generation_negative
-        description: Negative value (the dictionary says it should never be).
+        description: "{{ doc('col_is_val_power_generation_negative') }}"
         data_tests:
           - accepted_values:
               arguments:
@@ -56,7 +56,7 @@ models:
           - unique
           - not_null
       - name: cod_plant_entity_key
-        description: Plant entity key, built like cod_generation_entity_key.
+        description: "{{ doc('col_cod_plant_entity_key') }}"
         data_tests:
           - not_null
       - name: dsc_plant_name
