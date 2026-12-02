@@ -27,14 +27,13 @@ import hashlib
 import io
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pandas as pd
 
 from ingestion.db import RAW_SCHEMA, get_connection, normalize_columns
 from ingestion.http import http_get, run_optional_load
-
 
 logger = logging.getLogger("extract_siga")
 
@@ -105,8 +104,7 @@ def parse_csv(content: bytes) -> pd.DataFrame:
     missing = [column for column in REQUIRED_COLUMNS if column not in df.columns]
     if missing:
         raise RuntimeError(
-            f"SIGA CSV is missing expected columns {missing}. "
-            f"Columns found: {list(df.columns)}"
+            f"SIGA CSV is missing expected columns {missing}. Columns found: {list(df.columns)}"
         )
 
     return df
@@ -127,7 +125,7 @@ def extract_siga(file: Path | None = None, url: str | None = None) -> pd.DataFra
     df["source_file"] = source.rsplit("/", 1)[-1]
     df["source_location"] = source
     df["source_sha256"] = hashlib.sha256(content).hexdigest()
-    df["source_loaded_at"] = datetime.now(timezone.utc)
+    df["source_loaded_at"] = datetime.now(UTC)
 
     return df
 
@@ -165,7 +163,6 @@ def parse_args() -> argparse.Namespace:
 
 
 if __name__ == "__main__":
-
     args = parse_args()
 
     # A missing --file is a usage error, not an unavailable service: always fail.

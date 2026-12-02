@@ -10,13 +10,12 @@ Usage:
 """
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pandas as pd
 
 from ingestion.db import RAW_SCHEMA, get_connection, normalize_columns
 from ingestion.ons_s3 import list_files
-
 
 logger = logging.getLogger("extract_modalidade")
 
@@ -45,7 +44,7 @@ def extract_modalidade() -> pd.DataFrame:
     df["source_file"] = file["file_name"]
     df["source_etag"] = file["etag"]
     df["source_last_modified"] = file["last_modified"]
-    df["source_loaded_at"] = datetime.now(timezone.utc)
+    df["source_loaded_at"] = datetime.now(UTC)
 
     return df
 
@@ -70,7 +69,6 @@ def load_modalidade(df: pd.DataFrame) -> None:
 
 
 if __name__ == "__main__":
-
     load_modalidade(extract_modalidade())
 
     logger.info("extract_modalidade finished successfully")

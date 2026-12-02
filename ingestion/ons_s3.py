@@ -1,9 +1,7 @@
 import boto3
 import pandas as pd
-
 from botocore import UNSIGNED
 from botocore.config import Config
-
 
 BUCKET_NAME = "ons-aws-prod-opendata"
 
@@ -45,7 +43,6 @@ def list_files(prefix: str, extension: str = ".parquet") -> pd.DataFrame:
 
     for page in page_iterator:
         for obj in page.get("Contents", []):
-
             key = obj["Key"]
 
             if not key.endswith(extension):

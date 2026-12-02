@@ -20,22 +20,18 @@ import argparse
 import json
 import logging
 import urllib.parse
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pandas as pd
 
 from ingestion.db import RAW_SCHEMA, get_connection
 from ingestion.http import http_get_json, run_optional_load
 
-
 logger = logging.getLogger("extract_epe_plants")
 
 TABLE = "epe_power_plants"
 
-SERVICE_URL = (
-    "https://gisepeprd2.epe.gov.br/arcgis/rest/services/"
-    "WMS_Webmap_EPE_Data/MapServer"
-)
+SERVICE_URL = "https://gisepeprd2.epe.gov.br/arcgis/rest/services/WMS_Webmap_EPE_Data/MapServer"
 # Point layers named "<Source> - Existing Power Plants" / "- Planned Power Plants".
 LAYER_SUFFIXES = {
     "existing power plants": "Existing",
@@ -128,7 +124,7 @@ def extract_epe_plants() -> pd.DataFrame:
 
     df = pd.DataFrame(records)
     df["source_url"] = SERVICE_URL
-    df["source_loaded_at"] = datetime.now(timezone.utc)
+    df["source_loaded_at"] = datetime.now(UTC)
     return df
 
 
@@ -152,7 +148,6 @@ def load_epe_plants(df: pd.DataFrame) -> None:
 
 
 if __name__ == "__main__":
-
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument(
         "--strict",

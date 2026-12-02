@@ -5,8 +5,7 @@ import logging
 import sys
 import urllib.error
 import urllib.request
-from typing import Callable
-
+from collections.abc import Callable
 
 TIMEOUT_SECONDS = 120
 

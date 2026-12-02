@@ -14,7 +14,7 @@ Usage:
 
 import argparse
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import duckdb
 import pandas as pd
@@ -26,7 +26,6 @@ from ingestion.db import (
     table_columns,
 )
 from ingestion.ons_s3 import list_files
-
 
 logger = logging.getLogger("extract_generation")
 
@@ -68,14 +67,11 @@ def ensure_tables(conn: duckdb.DuckDBPyConnection) -> None:
         f'"{name}" {data_type}'
         for name, data_type in {**SOURCE_COLUMNS, **METADATA_COLUMNS}.items()
     )
-    conn.execute(
-        f"CREATE TABLE IF NOT EXISTS {RAW_SCHEMA}.{TABLE} (\n{columns_ddl}\n)"
-    )
+    conn.execute(f"CREATE TABLE IF NOT EXISTS {RAW_SCHEMA}.{TABLE} (\n{columns_ddl}\n)")
 
     for name, data_type in METADATA_COLUMNS.items():
         conn.execute(
-            f'ALTER TABLE {RAW_SCHEMA}.{TABLE} '
-            f'ADD COLUMN IF NOT EXISTS "{name}" {data_type}'
+            f'ALTER TABLE {RAW_SCHEMA}.{TABLE} ADD COLUMN IF NOT EXISTS "{name}" {data_type}'
         )
 
     conn.execute(
@@ -134,9 +130,7 @@ def bootstrap_control(conn: duckdb.DuckDBPyConnection) -> None:
         logger.info("Bootstrapped control table with %s files", inserted[0])
 
 
-def plan_loads(
-    conn: duckdb.DuckDBPyConnection, files: pd.DataFrame
-) -> pd.DataFrame:
+def plan_loads(conn: duckdb.DuckDBPyConnection, files: pd.DataFrame) -> pd.DataFrame:
     """Return the files that are new or whose ETag changed since the last load."""
 
     loaded = conn.execute(
@@ -162,9 +156,7 @@ def plan_loads(
     return to_load.drop(columns="loaded_etag").reset_index(drop=True)
 
 
-def add_new_source_columns(
-    conn: duckdb.DuckDBPyConnection, df: pd.DataFrame
-) -> dict[str, str]:
+def add_new_source_columns(conn: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> dict[str, str]:
     """Add columns the source started publishing (as VARCHAR) instead of dropping them."""
 
     existing = table_columns(conn, RAW_SCHEMA, TABLE)
@@ -172,9 +164,7 @@ def add_new_source_columns(
     for column in df.columns:
         if column not in existing:
             logger.warning("New source column '%s' added to raw.%s", column, TABLE)
-            conn.execute(
-                f'ALTER TABLE {RAW_SCHEMA}.{TABLE} ADD COLUMN "{column}" VARCHAR'
-            )
+            conn.execute(f'ALTER TABLE {RAW_SCHEMA}.{TABLE} ADD COLUMN "{column}" VARCHAR')
 
     return table_columns(conn, RAW_SCHEMA, TABLE)
 
@@ -189,7 +179,7 @@ def load_file(conn: duckdb.DuckDBPyConnection, file: pd.Series) -> int:
     df["source_file"] = file["file_name"]
     df["source_etag"] = file["etag"]
     df["source_last_modified"] = file["last_modified"]
-    df["source_loaded_at"] = datetime.now(timezone.utc)
+    df["source_loaded_at"] = datetime.now(UTC)
 
     target_columns = add_new_source_columns(conn, df)
 
@@ -245,9 +235,7 @@ def load_file(conn: duckdb.DuckDBPyConnection, file: pd.Series) -> int:
 def full_refresh(conn: duckdb.DuckDBPyConnection) -> None:
     logger.warning("Full refresh: dropping raw.%s and its control entries", TABLE)
     conn.execute(f"DROP TABLE IF EXISTS {RAW_SCHEMA}.{TABLE}")
-    conn.execute(
-        f"DELETE FROM {RAW_SCHEMA}.{CONTROL_TABLE} WHERE dataset = ?", [DATASET]
-    )
+    conn.execute(f"DELETE FROM {RAW_SCHEMA}.{CONTROL_TABLE} WHERE dataset = ?", [DATASET])
 
 
 def run(refresh: bool = False, dry_run: bool = False) -> None:
@@ -294,7 +282,6 @@ def run(refresh: bool = False, dry_run: bool = False) -> None:
 
 
 if __name__ == "__main__":
-
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument(
         "--full-refresh",

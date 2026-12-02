@@ -8,14 +8,11 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 
-
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 # Override with ONS_DB_PATH (e.g. for tests); defaults to <project>/data/ons_data.duckdb,
 # independently of the directory the script is executed from.
-DB_PATH = Path(
-    os.environ.get("ONS_DB_PATH", PROJECT_ROOT / "data" / "ons_data.duckdb")
-)
+DB_PATH = Path(os.environ.get("ONS_DB_PATH", PROJECT_ROOT / "data" / "ons_data.duckdb"))
 
 RAW_SCHEMA = "raw"
 
@@ -45,9 +42,7 @@ def normalize_columns(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def table_columns(
-    conn: duckdb.DuckDBPyConnection, schema: str, table: str
-) -> dict[str, str]:
+def table_columns(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> dict[str, str]:
     """Return {column_name: data_type} for an existing table (empty if missing)."""
 
     rows = conn.execute(
