@@ -9,6 +9,7 @@ transformed with dbt on DuckDB into a dimensional model.
 | Model | Grain | Use it for |
 | ----- | ----- | ---------- |
 | `fct_power_generation` | generation entity × hour | generation measures |
+| `fct_power_generation_daily` | generation entity × day | daily generation measures |
 | `dim_power_generation_information` | generation entity version (SCD2) | plant type, fuel, modality, subsystem, state |
 | `dim_production_plants` | production plant | authorized power, ANEEL status, operation centers |
 | `dim_production_plant_locations` | located plant (optional) | coordinates for maps |
@@ -21,6 +22,12 @@ Reporting tables (`reporting` schema), every attribute pre-joined for BI tools:
 | `rpt_generation_daily` | generation entity × day | trends: daily generation, capacity factor |
 | `rpt_generation_current` | generation entity reporting in the last 7 days | operations: last reported hour, load factor, entities lagging behind |
 | `rpt_plant_locations` | generation entity | maps: coordinates, or state for entities without one |
+
+Data science (`ml` schema, also exported to `data/ml/*.parquet`):
+
+| Model | Grain | Use it for |
+| ----- | ----- | ---------- |
+| `ml_generation_daily_features` | generation entity × day | next-day generation forecasting; point-in-time features and target |
 
 For metric questions ("total generation by fuel type and month"), use the
 **semantic layer** (`models/semantic/`): MetricFlow writes the joins, including

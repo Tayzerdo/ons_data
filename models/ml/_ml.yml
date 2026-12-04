@@ -1,0 +1,113 @@
+version: 2
+
+models:
+  - name: ml_generation_daily_features
+    description: >
+      Training table for next-day generation forecasting, one row per
+      generation entity and day D: features known at the end of D and the
+      target (generation of D+1). Point-in-time correct: features only use
+      days <= D and entity attributes valid on D (checked by
+      dq_assert_ml_features_point_in_time). Filter is_training_row to train on
+      complete days. Also exported to data/ml/ml_generation_daily_features.parquet.
+      Split train / test by date (e.g. dte_date < '2025-01-01'), never at random,
+      or rolling features leak across the split.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - cod_generation_entity_key
+              - dte_date
+    columns:
+      # Keys
+      - name: cod_generation_entity_key
+        description: "{{ doc('col_cod_generation_entity_key') }}"
+        data_tests:
+          - not_null
+      - name: dte_date
+        description: Feature day D (Brasília local time). Features use data up to and including D.
+        data_tests:
+          - not_null
+      - name: dte_target_date
+        description: Target day D+1.
+
+      # Entity attributes on day D
+      - name: dsc_plant_type
+        description: "{{ doc('col_dsc_plant_type') }} Version valid on day D."
+      - name: dsc_fuel_type
+        description: "{{ doc('col_dsc_fuel_type') }} Version valid on day D."
+      - name: cod_operational_modality
+        description: "{{ doc('col_cod_operational_modality') }}"
+      - name: dsc_entity_category
+        description: "{{ doc('col_dsc_entity_category') }}"
+      - name: is_aggregated_entity
+        description: "{{ doc('col_is_aggregated_entity') }}"
+      - name: is_forecast
+        description: "{{ doc('col_is_forecast') }} Consider excluding these rows: their values are ONS forecasts, not measurements."
+      - name: id_subsystem
+        description: "{{ doc('col_id_subsystem') }}"
+      - name: id_state
+        description: "{{ doc('col_id_state') }}"
+      - name: cod_plant_entity_key
+        description: Matched production plant (NULL for aggregated entities and unmatched plants).
+      - name: val_authorized_power_mw
+        description: >
+          Current authorized power of the matched plant in MW. Not point-in-time:
+          it is today's value, also for historical rows.
+
+      # Calendar of the target day
+      - name: num_target_day_of_week
+        description: ISO day of week of the target day (1 = Monday, 7 = Sunday).
+      - name: num_target_month
+        description: Month of the target day (1–12).
+      - name: num_target_day_of_year
+        description: Day of year of the target day (1–366), for seasonality.
+      - name: is_target_weekend
+        description: True when the target day is a Saturday or Sunday.
+
+      # Generation on day D and before
+      - name: val_generation_mwh
+        description: Generation of day D in MWh.
+      - name: val_generation_mwh_lag_1d
+        description: Generation of day D-1 in MWh (NULL when D-1 has no data).
+      - name: val_generation_mwh_lag_7d
+        description: Generation of day D-7 in MWh (NULL when D-7 has no data).
+      - name: val_generation_mwh_avg_7d
+        description: Average daily generation over days D-6..D in MWh (days with data).
+      - name: val_generation_mwh_avg_28d
+        description: Average daily generation over days D-27..D in MWh (days with data).
+      - name: val_generation_mwh_std_7d
+        description: Standard deviation of daily generation over days D-6..D.
+      - name: val_generation_mwh_max_7d
+        description: Highest daily generation over days D-6..D in MWh.
+      - name: val_generation_mwh_min_7d
+        description: Lowest daily generation over days D-6..D in MWh.
+      - name: val_peak_generation_mw
+        description: Highest hourly generation of day D in MW.
+      - name: val_capacity_factor
+        description: Generation of D / (authorized power × hours with a value). Uses the current authorized power.
+      - name: val_capacity_factor_avg_7d
+        description: Average capacity factor over days D-6..D.
+
+      # Data quality on day D and before
+      - name: num_hours_with_value
+        description: Hours of day D with a generation value.
+      - name: is_complete_day
+        description: True when all 24 hours of day D have a value.
+      - name: num_days_reported_7d
+        description: Days with data in D-6..D (7 when no day is missing).
+      - name: val_missing_hours_share_7d
+        description: Hours without a value / hours reported over days D-6..D.
+      - name: num_days_since_first_report
+        description: Days between the entity's first day with data and D (history length).
+
+      # Target
+      - name: val_target_generation_mwh_next_day
+        description: >
+          Target: generation of day D+1 in MWh. The only column that looks
+          ahead; NULL when D+1 has no data (e.g. the last published day).
+      - name: is_target_complete
+        description: True when all 24 hours of D+1 have a value.
+      - name: is_training_row
+        description: >
+          Complete day D and complete target day D+1: the rows to train and
+          evaluate a next-day model on.
