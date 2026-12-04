@@ -37,6 +37,12 @@ models:
       +schema: marts
       +materialized: table
 
+    # Wide, pre-joined tables for BI tools and operations (no joins needed)
+    reporting:
+      +schema: reporting
+      +materialized: table
+      +tags: ["reporting"]
+
     # Monitoring views. Exclude them with: dbt build --exclude tag:data_quality
     data_quality:
       +schema: data_quality

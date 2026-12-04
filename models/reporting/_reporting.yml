@@ -1,0 +1,252 @@
+version: 2
+
+models:
+  - name: rpt_generation_daily
+    description: >
+      Daily generation per generation entity with all attributes pre-joined,
+      for BI tools. Grain: one generation entity per day. Attributes come from
+      the dimension version valid at the last reported hour of the day; plant
+      attributes are current values. Plant coordinates are not included (join
+      dim_production_plant_locations on cod_plant_entity_key, or map by state).
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - cod_generation_entity_key
+              - dte_date
+    columns:
+      - name: dte_date
+        description: Generation day (Brasília local time).
+        data_tests:
+          - not_null
+      - name: dte_week
+        description: Monday of the ISO week. Unambiguous week key for charts.
+      - name: dte_month
+        description: First day of the month.
+      - name: num_year
+        description: Calendar year.
+      - name: num_month
+        description: Calendar month (1–12).
+      - name: num_week
+        description: >
+          ISO week number (1–53). The first days of January can belong to week
+          52/53 of the previous year: group by dte_week, not num_year + num_week.
+      - name: is_weekend
+        description: True on Saturday and Sunday.
+      - name: cod_generation_entity_key
+        description: "{{ doc('col_cod_generation_entity_key') }}"
+        data_tests:
+          - not_null
+      - name: cod_generation_entity_version_key
+        description: >
+          Version of the entity valid at the last reported hour of the day.
+          {{ doc('col_cod_generation_entity_version_key') }}
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_power_generation_information')
+                field: cod_generation_entity_version_key
+      - name: dsc_plant_name
+        description: "{{ doc('col_dsc_plant_name') }}"
+      - name: dsc_plant_type
+        description: "{{ doc('col_dsc_plant_type') }}"
+      - name: dsc_fuel_type
+        description: "{{ doc('col_dsc_fuel_type') }}"
+      - name: cod_operational_modality
+        description: "{{ doc('col_cod_operational_modality') }}"
+      - name: dsc_entity_category
+        description: "{{ doc('col_dsc_entity_category') }}"
+      - name: is_aggregated_entity
+        description: "{{ doc('col_is_aggregated_entity') }}"
+      - name: is_forecast
+        description: "{{ doc('col_is_forecast') }}"
+      - name: id_subsystem
+        description: "{{ doc('col_id_subsystem') }}"
+      - name: dsc_subsystem_name
+        description: "{{ doc('col_dsc_subsystem_name') }}"
+      - name: id_state
+        description: "{{ doc('col_id_state') }}"
+      - name: dsc_state_name
+        description: "{{ doc('col_dsc_state_name') }}"
+      - name: cod_plant_entity_key
+        description: Matched production plant (NULL for aggregated entities and unmatched plants).
+      - name: dsc_aneel_status
+        description: Current ANEEL status of the matched plant.
+      - name: val_authorized_power_mw
+        description: Current authorized power of the matched plant in MW (highest value across its source records).
+      - name: val_generation_mwh
+        description: >
+          Generation of the day in MWh (sum of the hourly MWmed values). NULL
+          when no hour of the day has a value.
+      - name: val_avg_generation_mw
+        description: Average hourly generation in MW over the hours with a value.
+      - name: val_max_generation_mw
+        description: Highest hourly generation of the day in MW.
+      - name: val_capacity_factor
+        description: >
+          Generation / (authorized power × hours with a value), for matched
+          plants with authorized power. 1 means the plant ran at its full
+          authorized power. Uses the current authorized power, so it can exceed
+          1 for plants whose power changed.
+      - name: num_hours_reported
+        description: Hours with a record in the source (24 for a complete day).
+      - name: num_hours_with_value
+        description: Hours with a generation value.
+      - name: num_hours_missing
+        description: "Hours with a record but no value. {{ doc('col_is_val_power_generation_missing') }}"
+      - name: num_hours_negative
+        description: "Hours with a negative value. {{ doc('col_is_val_power_generation_negative') }}"
+
+  - name: rpt_plant_locations
+    description: >
+      Location dimension for maps, one row per generation entity (current
+      version). Relate to rpt_generation_daily and rpt_generation_current on
+      cod_generation_entity_key. Individual plants matched to a located
+      production plant have coordinates (ANEEL SIGA or EPE WebMap); the others,
+      including aggregated groups with no single plant, are placed by state.
+      Part of the optional location chain (tag plant_location).
+    columns:
+      - name: cod_generation_entity_key
+        description: "{{ doc('col_cod_generation_entity_key') }}"
+        data_tests:
+          - unique
+          - not_null
+      - name: dsc_plant_name
+        description: "{{ doc('col_dsc_plant_name') }}"
+      - name: dsc_plant_type
+        description: "{{ doc('col_dsc_plant_type') }}"
+      - name: dsc_fuel_type
+        description: "{{ doc('col_dsc_fuel_type') }}"
+      - name: cod_operational_modality
+        description: "{{ doc('col_cod_operational_modality') }}"
+      - name: dsc_entity_category
+        description: "{{ doc('col_dsc_entity_category') }}"
+      - name: is_aggregated_entity
+        description: "{{ doc('col_is_aggregated_entity') }}"
+      - name: is_forecast
+        description: "{{ doc('col_is_forecast') }}"
+      - name: id_subsystem
+        description: "{{ doc('col_id_subsystem') }}"
+      - name: dsc_subsystem_name
+        description: "{{ doc('col_dsc_subsystem_name') }}"
+      - name: id_state
+        description: "{{ doc('col_id_state') }}. Used to place entities without coordinates."
+      - name: dsc_state_name
+        description: "{{ doc('col_dsc_state_name') }}"
+      - name: cod_plant_entity_key
+        description: Matched production plant (NULL for aggregated entities and unmatched plants).
+      - name: dsc_aneel_status
+        description: Current ANEEL status of the matched plant.
+      - name: val_authorized_power_mw
+        description: Current authorized power of the matched plant in MW.
+      - name: val_latitude
+        description: "{{ doc('col_val_latitude') }} NULL when placed by state."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: -34
+                max_value: 6
+      - name: val_longitude
+        description: "{{ doc('col_val_longitude') }} NULL when placed by state."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: -75
+                max_value: -28
+      - name: dsc_location_precision
+        description: Coordinate (plant point) or State (place by id_state).
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Coordinate', 'State']
+      - name: dsc_location_source
+        description: "{{ doc('col_dsc_location_source') }} NULL when placed by state."
+      - name: dsc_municipalities
+        description: Municipalities of the plant (ANEEL SIGA only).
+      - name: dsc_plant_phase
+        description: Plant phase in SIGA, or Existing / Planned in EPE.
+      - name: has_state_mismatch
+        description: "{{ doc('col_has_state_mismatch') }}"
+      - name: dtm_first_generation
+        description: First hour with a generation record for the entity.
+      - name: dtm_last_generation
+        description: Last hour with a generation record for the entity.
+
+  - name: rpt_generation_current
+    description: >
+      Operational view of the latest published data: one row per generation
+      entity that reported in the last 7 days, with its generation and load
+      factor at its last reported hour. ONS publishes the latest day in parts,
+      so entities that have not reported the latest hour yet are kept and
+      flagged (is_reporting_latest_hour, num_hours_behind). "Latest" is the
+      latest hour published by ONS, not the wall clock.
+    columns:
+      - name: dtm_last_reported_hour
+        description: Last hour the entity reported; the values of the row are from this hour.
+        data_tests:
+          - not_null
+      - name: dtm_latest_hour
+        description: Latest hour published by ONS (the same on every row).
+        data_tests:
+          - not_null
+      - name: is_reporting_latest_hour
+        description: True when the entity's last reported hour is the latest published hour.
+      - name: num_hours_behind
+        description: >
+          Hours between the entity's last report and the latest published hour
+          (0 when reporting). Not yet published, or stopped reporting, when > 0.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+      - name: cod_generation_entity_key
+        description: "{{ doc('col_cod_generation_entity_key') }}"
+        data_tests:
+          - unique
+          - not_null
+      - name: cod_generation_entity_version_key
+        description: >
+          Version of the entity at its last reported hour.
+          {{ doc('col_cod_generation_entity_version_key') }}
+        data_tests:
+          - not_null
+      - name: dsc_plant_name
+        description: "{{ doc('col_dsc_plant_name') }}"
+      - name: dsc_plant_type
+        description: "{{ doc('col_dsc_plant_type') }}"
+      - name: dsc_fuel_type
+        description: "{{ doc('col_dsc_fuel_type') }}"
+      - name: cod_operational_modality
+        description: "{{ doc('col_cod_operational_modality') }}"
+      - name: dsc_entity_category
+        description: "{{ doc('col_dsc_entity_category') }}"
+      - name: is_aggregated_entity
+        description: "{{ doc('col_is_aggregated_entity') }}"
+      - name: is_forecast
+        description: "{{ doc('col_is_forecast') }}"
+      - name: id_subsystem
+        description: "{{ doc('col_id_subsystem') }}"
+      - name: dsc_subsystem_name
+        description: "{{ doc('col_dsc_subsystem_name') }}"
+      - name: id_state
+        description: "{{ doc('col_id_state') }}"
+      - name: dsc_state_name
+        description: "{{ doc('col_dsc_state_name') }}"
+      - name: cod_plant_entity_key
+        description: Matched production plant (NULL for aggregated entities and unmatched plants).
+      - name: dsc_aneel_status
+        description: Current ANEEL status of the matched plant.
+      - name: val_authorized_power_mw
+        description: Current authorized power of the matched plant in MW.
+      - name: val_generation_mw
+        description: Generation at the last reported hour in MW (NULL when the source value is missing).
+      - name: is_value_missing
+        description: "{{ doc('col_is_val_power_generation_missing') }}"
+      - name: is_value_negative
+        description: "{{ doc('col_is_val_power_generation_negative') }}"
+      - name: val_load_factor
+        description: >
+          val_generation_mw / authorized power, for matched plants. 1 means
+          running at full authorized power.
