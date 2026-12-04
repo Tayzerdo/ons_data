@@ -16,3 +16,8 @@ models:
       Production plants per location source (ANEEL SIGA / EPE WebMap), match
       method (CEG / CEG core / Not matched) and precision (Coordinate / State), with plants whose SIGA state differs
       from the ONS state.
+  - name: dq_source_duplicate_rows
+    description: >
+      Exact duplicate rows published by ONS in the generation files, per file
+      and entity. stg_power_generation keeps each row once; num_removed_rows is
+      the number of extra copies dropped.

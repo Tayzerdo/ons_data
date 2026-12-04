@@ -9,6 +9,8 @@ The sample is deterministic and covers:
   * the last 48 published hours for up to 3 entities of each operational modality
     (individual plants and every kind of aggregated entity);
   * 48 hours around a real SCD2 version change (VERSION_CHANGE_ENTITY);
+  * the last 48 hours of SOURCE_DUPLICATE_ENTITY, published twice by ONS, to
+    exercise the deduplication in stg_power_generation;
   * the modalidade_usina and EPE records of the sampled plants, so plant
     matching and locations are exercised too.
 """
@@ -23,6 +25,7 @@ OUT_DIR = Path(__file__).parent / "fixtures"
 ENTITIES_PER_MODALITY = 3
 VERSION_CHANGE_ENTITY = "rrutpl"  # id_ons with a version change on 2026-10-01
 VERSION_CHANGE_AT = "2026-10-01 00:00:00"
+SOURCE_DUPLICATE_ENTITY = "rjussc"  # exact duplicate rows in the Nov/Dec 2026 files
 
 RAW_TABLES = ["generation", "modalidade_usina", "epe_power_plants"]
 
@@ -48,10 +51,10 @@ def main() -> None:
                 partition by cod_modalidadeoperacao order by entity
             ) <= {ENTITIES_PER_MODALITY}
         )
-        select last_hours.*
+        select *
         from last_hours
-        semi join entities
-            on coalesce(last_hours.id_ons, last_hours.nom_usina) = entities.entity
+        where coalesce(id_ons, nom_usina) in (select entity from entities)
+           or lower(trim(id_ons)) = '{SOURCE_DUPLICATE_ENTITY}'
         union all
         select *
         from raw.generation

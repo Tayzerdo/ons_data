@@ -226,10 +226,11 @@ Warnings (source deviations from the dictionary, kept and monitored):
 - Missing generation values (dictionary: never null).
 - Negative generation values (dictionary: never negative).
 - Missing CEG in `modalidade_usina` (dictionary: never null).
+- Exact duplicate rows published by ONS (e.g. plant RJUSSC, twice per hour in the November and December 2026 files). `stg_power_generation` keeps each row once and flags it (`is_source_duplicate`, `num_source_rows`); `raw.generation` keeps the file as published. Rows sharing entity and hour with *different* values are never merged: the uniqueness tests still fail on them.
 
 Source freshness on `raw.generation`: warn after 45 days, error after 90.
 
-Monitoring views in the `data_quality` schema (tag `data_quality`): reconciliation between sources, ID completeness and hourly value completeness.
+Monitoring views in the `data_quality` schema (tag `data_quality`): reconciliation between sources, ID completeness, hourly value completeness and source duplicate rows (`dq_source_duplicate_rows`).
 
 ---
 
