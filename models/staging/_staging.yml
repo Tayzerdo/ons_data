@@ -44,6 +44,21 @@ models:
                 values: [false]
               config:
                 severity: warn
+      - name: num_source_rows
+        description: >
+          Number of identical copies of this row in the source file (1 normally).
+          Exact duplicates published by ONS are kept once.
+      - name: is_source_duplicate
+        description: >
+          True when ONS published this exact row more than once (see
+          data_quality.dq_source_duplicate_rows). Kept once; the warning
+          clears when ONS republishes the file without duplicates.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [false]
+              config:
+                severity: warn
 
   - name: stg_production_plants
     description: >

@@ -1,3 +1,9 @@
+{#
+    Materialized as a table (staging is otherwise views): deduplication scans
+    the whole source once per build, instead of once per downstream model and test.
+#}
+{{ config(materialized='table') }}
+
 with source as (
 
     select *
@@ -31,6 +37,21 @@ renamed as (
 
     from source
 
+),
+
+deduplicated as (
+
+    -- ONS occasionally publishes the same row twice in a file (e.g. plant
+    -- RJUSSC in the November and December 2026 files). Fully identical rows
+    -- carry no extra information: they are kept once, and num_source_rows
+    -- records how many copies the source had. Rows that share entity and hour
+    -- but differ in any value are not merged: the uniqueness tests fail on them.
+    select
+        *,
+        count(*) as num_source_rows
+    from renamed
+    group by all
+
 )
 
 select
@@ -38,5 +59,6 @@ select
         as cod_generation_entity_key,
     *,
     val_power_generation is null as is_val_power_generation_missing,
-    coalesce(val_power_generation < 0, false) as is_val_power_generation_negative
-from renamed
+    coalesce(val_power_generation < 0, false) as is_val_power_generation_negative,
+    num_source_rows > 1 as is_source_duplicate
+from deduplicated
