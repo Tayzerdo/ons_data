@@ -1,0 +1,86 @@
+version: 2
+
+models:
+  - name: stg_ops_pipeline_runs
+    description: Pipeline step executions from ops.pipeline_runs, renamed. Empty before the first Python step ran.
+    columns:
+      - name: cod_step_id
+        data_tests:
+          - unique
+          - not_null
+
+  - name: stg_ops_dbt_results
+    description: dbt node executions from ops.dbt_results, renamed.
+
+  - name: mon_pipeline_runs
+    description: >
+      One row per pipeline run, newest first: status, where it broke
+      (dsc_failed_step, dsc_failed_dbt_nodes) and counts. Error messages are in
+      mon_pipeline_issues.
+    columns:
+      - name: cod_run_id
+        description: Pipeline run id (PIPELINE_RUN_ID), or the dbt invocation_id for a plain dbt command.
+        data_tests:
+          - unique
+          - not_null
+      - name: dtm_run_started
+        description: Start of the first step (or the dbt results time for a dbt-only run).
+      - name: dtm_run_finished
+        description: End of the last step or dbt node.
+      - name: dsc_run_status
+        description: >
+          failed (a step or dbt node failed), unfinished (a step is still
+          running, was interrupted or killed), success with warnings (skipped
+          optional source or dbt warnings) or success.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['failed', 'unfinished', 'success with warnings', 'success']
+      - name: dsc_failed_step
+        description: First step that failed or did not finish.
+      - name: dsc_failed_dbt_nodes
+        description: dbt models and tests with status error or fail, comma separated.
+      - name: num_steps
+        description: Pipeline steps executed (0 for a dbt-only run).
+      - name: num_failed_steps
+        description: Steps with status failed.
+      - name: num_skipped_steps
+        description: Steps skipped (optional source unreachable, dry run).
+      - name: num_rows_loaded
+        description: Rows written to the raw layer by the ingestion steps.
+      - name: num_dbt_nodes
+        description: dbt nodes executed.
+      - name: num_dbt_errors
+        description: dbt nodes with status error (models) or fail/error (tests).
+      - name: num_dbt_warnings
+        description: dbt tests with status warn.
+      - name: num_dbt_skipped
+        description: dbt nodes skipped because an upstream node failed.
+
+  - name: mon_pipeline_issues
+    description: >
+      Every pipeline step or dbt node that did not succeed, with its message,
+      newest first. Filter is_blocking to find where a run broke.
+    columns:
+      - name: cod_run_id
+        description: Pipeline run id; join to mon_pipeline_runs.
+      - name: dsc_issue_source
+        description: pipeline step or dbt node.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['pipeline step', 'dbt node']
+      - name: dsc_name
+        description: Step name or dbt node name.
+      - name: dsc_resource_type
+        description: dbt resource type (model, test, seed, snapshot); NULL for pipeline steps.
+      - name: dsc_status
+        description: Status of the step or node.
+      - name: num_failures
+        description: Failing rows (dbt tests only).
+      - name: dtm_recorded
+        description: When the step ended or the dbt node was recorded.
+      - name: dsc_message
+        description: Error message, warning or skip reason.
+      - name: is_blocking
+        description: True when the problem failed or stopped the run (not just a warning or skip).

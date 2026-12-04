@@ -141,3 +141,54 @@ sources:
             description: Longitude (WGS84, decimal degrees).
           - name: latitude
             description: Latitude (WGS84, decimal degrees).
+
+  - name: ops
+    schema: ops
+    description: >
+      Pipeline run log. pipeline_runs is written by the Python ingestion and the
+      pipeline runner (pipeline/run_log.py); dbt_results by dbt's on-run-end hook
+      (macros/dbt_run_log.sql). Both share run_id when run with `python -m pipeline`.
+
+    tables:
+      - name: pipeline_runs
+        description: >
+          One row per step execution (ingestion script or dbt build). Written
+          when the step starts (status running) and updated when it ends.
+        columns:
+          - name: run_id
+            description: Pipeline run id (PIPELINE_RUN_ID), e.g. 20261204T091500Z-3f9a1c.
+          - name: step_id
+            description: Unique id of the step execution.
+          - name: step
+            description: Step name, e.g. extract_generation, dbt_build.
+          - name: status
+            description: >
+              running, success, skipped (optional source unreachable or dry run),
+              failed or interrupted. A row left in running means the process was
+              killed before it could record the outcome.
+          - name: started_at
+          - name: finished_at
+          - name: duration_seconds
+          - name: rows_loaded
+            description: Rows written to the raw layer (NULL for dbt and skipped steps).
+          - name: message
+            description: Error message for failed steps; summary or skip reason otherwise.
+
+      - name: dbt_results
+        description: One row per dbt node executed (model, test, seed, snapshot).
+        columns:
+          - name: run_id
+            description: Pipeline run id, or the dbt invocation_id for a plain dbt command.
+          - name: invocation_id
+          - name: command
+            description: dbt command (build, run, test, seed, snapshot).
+          - name: unique_id
+          - name: resource_type
+          - name: node_name
+          - name: status
+            description: success, error, skipped (models); pass, fail, warn, error (tests).
+          - name: failures
+            description: Failing rows for tests.
+          - name: execution_seconds
+          - name: message
+          - name: recorded_at
