@@ -43,6 +43,14 @@ models:
       +materialized: table
       +tags: ["reporting"]
 
+    # Feature tables for data science, also exported to data/ml/<model>.parquet
+    # (macro export_parquet). Exclude them with: dbt build --exclude tag:ml
+    ml:
+      +schema: ml
+      +materialized: table
+      +tags: ["ml"]
+      +post-hook: "{{ export_parquet(this) }}"
+
     # Monitoring views. Exclude them with: dbt build --exclude tag:data_quality
     data_quality:
       +schema: data_quality
