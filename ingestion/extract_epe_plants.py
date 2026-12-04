@@ -26,6 +26,7 @@ import pandas as pd
 
 from ingestion.db import RAW_SCHEMA, get_connection
 from ingestion.http import http_get_json, run_optional_load
+from pipeline.run_log import track_step
 
 logger = logging.getLogger("extract_epe_plants")
 
@@ -128,7 +129,7 @@ def extract_epe_plants() -> pd.DataFrame:
     return df
 
 
-def load_epe_plants(df: pd.DataFrame) -> None:
+def load_epe_plants(df: pd.DataFrame) -> int:
 
     conn = get_connection()
 
@@ -145,6 +146,7 @@ def load_epe_plants(df: pd.DataFrame) -> None:
         conn.close()
 
     logger.info("Loaded %s rows into raw.%s", len(df), TABLE)
+    return len(df)
 
 
 if __name__ == "__main__":
@@ -156,6 +158,5 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
 
-    run_optional_load(logger, TABLE, extract_epe_plants, load_epe_plants, args.strict)
-
-    logger.info("extract_epe_plants finished successfully")
+    with track_step("extract_epe_plants") as step:
+        run_optional_load(logger, TABLE, extract_epe_plants, load_epe_plants, args.strict, step)

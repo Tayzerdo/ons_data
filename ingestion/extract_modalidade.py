@@ -16,6 +16,7 @@ import pandas as pd
 
 from ingestion.db import RAW_SCHEMA, get_connection, normalize_columns
 from ingestion.ons_s3 import list_files
+from pipeline.run_log import track_step
 
 logger = logging.getLogger("extract_modalidade")
 
@@ -49,7 +50,7 @@ def extract_modalidade() -> pd.DataFrame:
     return df
 
 
-def load_modalidade(df: pd.DataFrame) -> None:
+def load_modalidade(df: pd.DataFrame) -> int:
 
     conn = get_connection()
 
@@ -66,9 +67,9 @@ def load_modalidade(df: pd.DataFrame) -> None:
         conn.close()
 
     logger.info("Loaded %s rows into raw.%s", len(df), TABLE)
+    return len(df)
 
 
 if __name__ == "__main__":
-    load_modalidade(extract_modalidade())
-
-    logger.info("extract_modalidade finished successfully")
+    with track_step("extract_modalidade") as step:
+        step.rows_loaded = load_modalidade(extract_modalidade())

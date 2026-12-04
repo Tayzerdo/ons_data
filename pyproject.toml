@@ -2,7 +2,7 @@
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-include = ["ingestion/**/*.py", "ci/**/*.py"]
+include = ["ingestion/**/*.py", "pipeline/**/*.py", "ci/**/*.py"]
 
 [tool.ruff.lint]
 # pycodestyle, pyflakes, isort, bugbear, pyupgrade

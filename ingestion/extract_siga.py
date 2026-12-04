@@ -34,6 +34,7 @@ import pandas as pd
 
 from ingestion.db import RAW_SCHEMA, get_connection, normalize_columns
 from ingestion.http import http_get, run_optional_load
+from pipeline.run_log import track_step
 
 logger = logging.getLogger("extract_siga")
 
@@ -130,7 +131,7 @@ def extract_siga(file: Path | None = None, url: str | None = None) -> pd.DataFra
     return df
 
 
-def load_siga(df: pd.DataFrame) -> None:
+def load_siga(df: pd.DataFrame) -> int:
 
     conn = get_connection()
 
@@ -147,6 +148,7 @@ def load_siga(df: pd.DataFrame) -> None:
         conn.close()
 
     logger.info("Loaded %s rows into raw.%s", len(df), TABLE)
+    return len(df)
 
 
 def parse_args() -> argparse.Namespace:
@@ -166,12 +168,12 @@ if __name__ == "__main__":
     args = parse_args()
 
     # A missing --file is a usage error, not an unavailable service: always fail.
-    run_optional_load(
-        logger,
-        TABLE,
-        lambda: extract_siga(file=args.file, url=args.url),
-        load_siga,
-        strict=args.strict or args.file is not None,
-    )
-
-    logger.info("extract_siga finished successfully")
+    with track_step("extract_siga") as step:
+        run_optional_load(
+            logger,
+            TABLE,
+            lambda: extract_siga(file=args.file, url=args.url),
+            load_siga,
+            strict=args.strict or args.file is not None,
+            step=step,
+        )

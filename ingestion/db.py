@@ -1,6 +1,7 @@
 """Shared helpers for loading ONS data into the local DuckDB raw layer."""
 
 import logging
+import logging.handlers
 import os
 import re
 from pathlib import Path
@@ -16,10 +17,35 @@ DB_PATH = Path(os.environ.get("ONS_DB_PATH", PROJECT_ROOT / "data" / "ons_data.d
 
 RAW_SCHEMA = "raw"
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s %(levelname)s %(name)s - %(message)s",
-)
+LOG_FILE = PROJECT_ROOT / "logs" / "pipeline.log"
+
+
+class _RunIdFilter(logging.Filter):
+    """Add the pipeline run id (see pipeline/run_log.py) to every log record."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.run_id = os.environ.get("PIPELINE_RUN_ID", "-")
+        return True
+
+
+def _configure_logging() -> None:
+    LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    handlers: list[logging.Handler] = [
+        logging.StreamHandler(),
+        logging.handlers.RotatingFileHandler(
+            LOG_FILE, maxBytes=5_000_000, backupCount=5, encoding="utf-8"
+        ),
+    ]
+    for handler in handlers:
+        handler.addFilter(_RunIdFilter())
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s [%(run_id)s] %(name)s - %(message)s",
+        handlers=handlers,
+    )
+
+
+_configure_logging()
 
 
 def get_connection() -> duckdb.DuckDBPyConnection:
