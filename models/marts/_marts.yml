@@ -241,9 +241,13 @@ models:
     description: >
       Hourly calendar covering the full years present in the fact table.
       Calendar and ISO-week attributes are separate: use num_iso_year with num_iso_week.
+      Also the time spine of the semantic layer (MetricFlow).
+    time_spine:
+      standard_granularity_column: dtm_date
     columns:
       - name: dtm_date
         description: Hour (Brasília local time, no time zone). Join key to fct_power_generation.dtm_power_generation.
+        granularity: hour
         data_tests:
           - unique
           - not_null

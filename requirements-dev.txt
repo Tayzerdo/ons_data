@@ -1,2 +1,4 @@
 -r requirements.txt
 ruff>=0.15
+# Semantic layer CLI (mf validate-configs, mf query); 0.16 supports dbt-core 1.11
+dbt-metricflow[dbt-duckdb]>=0.16,<0.17
