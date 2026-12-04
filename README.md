@@ -15,6 +15,7 @@ The goal is to transform raw public data into reliable analytical datasets using
 - **Python** — data extraction and ingestion
 - **DuckDB** — local data storage
 - **dbt** — data transformation, modeling, and testing
+- **MetricFlow** — semantic layer (dbt Semantic Layer metrics)
 - **Airflow** — orchestration (planned)
 - **Tableau** — visualization (planned)
 
@@ -32,7 +33,7 @@ Python Ingestion (incremental, per file)
 DuckDB raw            -> dbt snapshot (history of modalidade_usina)
       |
       v
-dbt staging -> intermediate -> marts
+dbt staging -> intermediate -> marts -> reporting
       |
       v
 Analytics / Tableau
@@ -42,7 +43,7 @@ Run log: every ingestion step and dbt node -> ops.* -> monitoring.* views
 
 `python -m pipeline` runs all steps in order under one run id.
 
-Each dbt layer is built in its own DuckDB schema: `staging`, `intermediate`, `marts`, `data_quality`, `monitoring`, `reference` (seeds) and `snapshots`. The run log is in `ops`.
+Each dbt layer is built in its own DuckDB schema: `staging`, `intermediate`, `marts`, `reporting`, `data_quality`, `monitoring`, `reference` (seeds) and `snapshots`. The run log is in `ops`.
 
 ---
 
@@ -111,7 +112,7 @@ where is_blocking and cod_run_id = '<run id>';
 GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on every pull request and push to `main`:
 
 1. **Lint**: `ruff check` and `ruff format --check` on the Python code.
-2. **dbt build on sample data**: `ci/load_fixtures.py` loads a small sample of the raw tables (`ci/fixtures/`, about 1,000 generation rows covering every entity category, plant match path and an SCD2 version change) into a fresh DuckDB, then `dbt build` runs every seed, snapshot, model and test.
+2. **dbt build on sample data**: `ci/load_fixtures.py` loads a small sample of the raw tables (`ci/fixtures/`, a few hundred generation rows covering every entity category, plant match path, an SCD2 version change and an ONS duplicate row) into a fresh DuckDB, then `dbt build` runs every seed, snapshot, model and test, and `mf validate-configs` validates the semantic layer.
 3. **Publish docs** (push to `main` only): the dbt documentation site is deployed to GitHub Pages.
 
 Run the same checks locally:
@@ -203,7 +204,70 @@ Plant coordinates, one row per located plant, kept apart from `dim_production_pl
 
 ### Dimension: `dim_time`
 
-Hourly calendar covering the full years present in the fact. Calendar year/month/quarter and ISO year/week are separate columns.
+Hourly calendar covering the full years present in the fact. Calendar year/month/quarter and ISO year/week are separate columns. It is also the time spine of the semantic layer.
+
+---
+
+## Semantic Layer and Reporting
+
+Two ways to use the data without knowing how the tables join:
+
+| Need | Use | Where |
+| ---- | --- | ----- |
+| Dashboards (Tableau): drag fields, no joins | `rpt_*` tables | `reporting` schema ([models/reporting/](models/reporting/)) |
+| Metric questions: "generation by fuel type and month" | semantic layer (MetricFlow) | [models/semantic/](models/semantic/) |
+
+### Reporting tables (`reporting` schema)
+
+Wide tables with every attribute pre-joined (plant name and type, fuel, operational modality, entity category, subsystem, state, ANEEL status, authorized power). They share `cod_generation_entity_key`, so in Tableau `rpt_plant_locations` relates to the other two for maps.
+
+| Table | Grain | For |
+| ----- | ----- | --- |
+| `rpt_generation_daily` | generation entity × day (~3.6M rows instead of 88M hourly) | trends: daily MWh, average and peak MW, capacity factor, hours reported / missing; date, ISO week (`dte_week`, `num_week`), month and year columns |
+| `rpt_generation_current` | generation entity that reported in the last 7 days | operations: MW and load factor at each entity's last reported hour, whether that is the latest published hour and how many hours it lags (`num_hours_behind`) |
+| `rpt_plant_locations` | generation entity (current version) | maps: coordinates of individual plants (ANEEL SIGA / EPE WebMap); others, including aggregated groups, placed by state (`dsc_location_precision`) |
+
+Notes:
+
+- `rpt_generation_daily` takes attributes from the dimension version valid at the last reported hour of the day; `dq_assert_rpt_generation_daily_matches_fact` checks that daily totals match the hourly fact for every year.
+- ONS publishes the latest day in parts (e.g. 243 of 692 entities first). `rpt_generation_current` keeps entities that have not reported the latest hour yet, flagged with `is_reporting_latest_hour = false` and `num_hours_behind`, instead of dropping them. "Latest" is the latest hour published by ONS, not the wall clock.
+- Plant attributes (ANEEL status, authorized power) are current values.
+- `rpt_plant_locations` is part of the optional location chain (`--exclude tag:plant_location` skips it).
+
+### Semantic layer
+
+Semantic models declare how the marts join and what can be aggregated; MetricFlow writes the SQL, including the SCD2 version join:
+
+```text
+generation (fct_power_generation)
+   --generation_entity_version-->  generation_entity_versions (dim_power_generation_information)
+                                      --production_plant-->  production_plants (dim_production_plants)
+```
+
+| Metric | Definition |
+| ------ | ---------- |
+| `total_generation_mwh` | energy generated (MWh), including the forecasts published for Pequenas Usinas Tipo III |
+| `measured_generation_mwh` | the same, excluding forecast entities |
+| `average_generation_mw` | total MWh / hours with data: average power of the selected slice |
+| `reporting_entities` | distinct generation entities with records |
+| `missing_value_share` | hourly records without a value / all hourly records |
+| `generation_hours`, `generation_records`, `missing_value_records` | base counts |
+
+Every metric can be grouped by `metric_time` (hour to year) and by any dimension of the generation entity (`plant_type`, `fuel_type`, `subsystem`, `state`, `entity_category`, ...) or of the matched plant (`aneel_status`, ...).
+
+```bash
+pip install -r requirements-dev.txt     # includes dbt-metricflow
+mf validate-configs
+mf list metrics
+mf query --metrics total_generation_mwh,average_generation_mw \
+         --group-by metric_time__month,generation_entity_version__fuel_type \
+         --order metric_time__month
+mf query --metrics measured_generation_mwh \
+         --group-by generation_entity_version__production_plant__aneel_status \
+         --explain                       # show the generated SQL
+```
+
+The definitions are dbt Semantic Layer YAML: locally they are queried with the MetricFlow CLI; serving them to BI tools through the Semantic Layer APIs requires dbt Cloud. CI runs `mf validate-configs` against the sample build.
 
 ---
 
@@ -249,6 +313,8 @@ ons_data/
 │   ├── staging/
 │   ├── intermediate/
 │   ├── marts/
+│   ├── reporting/        # wide, pre-joined tables for BI and operations (rpt_*)
+│   ├── semantic/         # semantic models and metrics (MetricFlow)
 │   ├── monitoring/       # pipeline run history (mon_pipeline_runs, mon_pipeline_issues)
 │   └── data_quality/
 ├── seeds/                # aneel_status, ons_operational_modalities
@@ -278,13 +344,15 @@ ons_data/
 - Data quality tests aligned with the source dictionaries.
 - CI/CD: lint and full dbt build on sample data for every change; dbt docs published to GitHub Pages.
 - Pipeline runner with a run log: every ingestion step and dbt node recorded, with monitoring views showing where a run broke.
+- Semantic layer (MetricFlow metrics over the star schema) and reporting tables for BI and operations (daily, current, plant locations).
 
 ### Backlog
 
 - Investigate operational-stage classification and its effect on generation measurements.
 - Add Airflow orchestration.
 - Alerting on failed runs (e.g. email or Slack from mon_pipeline_runs).
-- Build Tableau dashboards on top of the validated analytical models.
+- Build Tableau dashboards on the `reporting` tables (and declare them as dbt exposures).
+- Feature models for data science (`models/ml/`).
 - Add Docker support.
 
 ## Project Goal

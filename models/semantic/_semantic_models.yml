@@ -1,0 +1,127 @@
+# Semantic layer (dbt Semantic Layer / MetricFlow).
+#
+# Semantic models describe how the marts join (entities), what to slice by
+# (dimensions) and what to aggregate (measures). MetricFlow writes the joins:
+# a question such as "total generation by fuel type and month" never needs to
+# know that the fact joins the SCD2 dimension on the version key.
+#
+# Join paths:
+#   generation --(generation_entity_version)--> generation_entity_versions
+#              --(production_plant)-----------> production_plants
+#
+# Query locally with MetricFlow (see README, "Semantic Layer"):
+#   mf query --metrics total_generation_mwh --group-by metric_time__month,generation_entity_version__fuel_type
+
+semantic_models:
+  - name: generation
+    description: Hourly generation per generation entity (fct_power_generation).
+    model: ref('fct_power_generation')
+    defaults:
+      agg_time_dimension: generation_hour
+    primary_entity: generation_observation
+    entities:
+      - name: generation_entity_version
+        type: foreign
+        expr: cod_generation_entity_version_key
+    dimensions:
+      - name: generation_hour
+        type: time
+        expr: dtm_power_generation
+        type_params:
+          time_granularity: hour
+      - name: is_value_missing
+        type: categorical
+        expr: is_val_power_generation_missing
+    measures:
+      - name: generation_mwh
+        description: Sum of hourly generation (MWmed over one hour = MWh).
+        agg: sum
+        expr: val_power_generation
+      - name: generation_records
+        description: Hourly records (one per entity and hour).
+        agg: count
+        expr: "1"
+      - name: missing_value_records
+        description: Hourly records without a generation value.
+        agg: sum
+        expr: case when is_val_power_generation_missing then 1 else 0 end
+      - name: generation_hours
+        description: Distinct hours with at least one record.
+        agg: count_distinct
+        expr: dtm_power_generation
+      - name: reporting_entities
+        description: Distinct generation entities with at least one record.
+        agg: count_distinct
+        expr: cod_generation_entity_key
+
+  - name: generation_entity_versions
+    description: >
+      Generation entity versions (dim_power_generation_information, SCD2).
+      The fact points to the version valid at each hour, so attributes are
+      historically correct.
+    model: ref('dim_power_generation_information')
+    entities:
+      - name: generation_entity_version
+        type: primary
+        expr: cod_generation_entity_version_key
+      - name: production_plant
+        type: foreign
+        expr: cod_plant_entity_key
+    dimensions:
+      - name: generation_entity
+        type: categorical
+        expr: cod_generation_entity_key
+      - name: plant_name
+        type: categorical
+        expr: dsc_plant_name
+      - name: plant_type
+        type: categorical
+        expr: dsc_plant_type
+      - name: fuel_type
+        type: categorical
+        expr: dsc_fuel_type
+      - name: operational_modality
+        type: categorical
+        expr: cod_operational_modality
+      - name: entity_category
+        type: categorical
+        expr: dsc_entity_category
+      - name: is_aggregated_entity
+        type: categorical
+      - name: is_forecast
+        type: categorical
+      - name: subsystem
+        type: categorical
+        expr: id_subsystem
+      - name: subsystem_name
+        type: categorical
+        expr: dsc_subsystem_name
+      - name: state
+        type: categorical
+        expr: id_state
+      - name: state_name
+        type: categorical
+        expr: dsc_state_name
+      - name: plant_match_method
+        type: categorical
+        expr: dsc_plant_match_method
+      - name: is_current_version
+        type: categorical
+        expr: is_current
+
+  - name: production_plants
+    description: Production plants from modalidade_usina at plant grain (dim_production_plants).
+    model: ref('dim_production_plants')
+    entities:
+      - name: production_plant
+        type: primary
+        expr: cod_plant_entity_key
+    dimensions:
+      - name: aneel_status
+        type: categorical
+        expr: dsc_aneel_status
+      - name: operational_centers
+        type: categorical
+        expr: dsc_operational_centers
+      - name: has_conflicting_attributes
+        type: categorical
