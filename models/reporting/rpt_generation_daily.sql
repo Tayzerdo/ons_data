@@ -6,36 +6,17 @@
     granularities or custom metrics use the star schema or the semantic layer
     (models/semantic).
 
-    - Attributes come from the dimension version valid at the last reported
-      hour of the day (a version change within a day is rare).
+    - Daily measures come from fct_power_generation_daily; attributes from the
+      dimension version valid at the last reported hour of the day.
     - Plant attributes (ANEEL status, authorized power) are current values from
       dim_production_plants, not historical ones.
     - Plant coordinates are not included: dim_production_plant_locations is
       optional. Join it on cod_plant_entity_key for point maps, or map by state.
 #}
-with generation as (
+with daily as (
 
     select *
-    from {{ ref('fct_power_generation') }}
-
-),
-
-daily as (
-
-    select
-        cod_generation_entity_key,
-        cast(dtm_power_generation as date) as dte_date,
-        arg_max(cod_generation_entity_version_key, dtm_power_generation)
-            as cod_generation_entity_version_key,
-        sum(val_power_generation) as val_generation_mwh,
-        avg(val_power_generation) as val_avg_generation_mw,
-        max(val_power_generation) as val_max_generation_mw,
-        count(*) as num_hours_reported,
-        count(val_power_generation) as num_hours_with_value,
-        count_if(is_val_power_generation_missing) as num_hours_missing,
-        count_if(is_val_power_generation_negative) as num_hours_negative
-    from generation
-    group by cod_generation_entity_key, cast(dtm_power_generation as date)
+    from {{ ref('fct_power_generation_daily') }}
 
 ),
 

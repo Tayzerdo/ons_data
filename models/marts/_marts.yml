@@ -45,6 +45,51 @@ models:
       - name: is_val_power_generation_negative
         description: "{{ doc('col_is_val_power_generation_negative') }}"
 
+  - name: fct_power_generation_daily
+    description: >
+      Daily generation per generation entity, aggregated from
+      fct_power_generation. Shared by rpt_generation_daily and the ML features.
+      Grain: one generation entity per day.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - cod_generation_entity_key
+              - dte_date
+    columns:
+      - name: cod_generation_entity_key
+        description: "{{ doc('col_cod_generation_entity_key') }}"
+        data_tests:
+          - not_null
+      - name: dte_date
+        description: Generation day (Brasília local time).
+        data_tests:
+          - not_null
+      - name: cod_generation_entity_version_key
+        description: >
+          Version valid at the last reported hour of the day.
+          {{ doc('col_cod_generation_entity_version_key') }}
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_power_generation_information')
+                field: cod_generation_entity_version_key
+      - name: val_generation_mwh
+        description: Generation of the day in MWh (sum of hourly MWmed). NULL when no hour has a value.
+      - name: val_avg_generation_mw
+        description: Average hourly generation in MW over the hours with a value.
+      - name: val_max_generation_mw
+        description: Highest hourly generation of the day in MW.
+      - name: num_hours_reported
+        description: Hours with a record in the source (24 for a complete day).
+      - name: num_hours_with_value
+        description: Hours with a generation value.
+      - name: num_hours_missing
+        description: Hours with a record but no value.
+      - name: num_hours_negative
+        description: Hours with a negative value.
+
   - name: fct_power_generation_current
     description: >
       All entities reported at the latest published hour of the fact table
