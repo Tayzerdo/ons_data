@@ -26,6 +26,7 @@ from ingestion.db import (
     table_columns,
 )
 from ingestion.ons_s3 import list_files
+from pipeline.run_log import Step, track_step
 
 logger = logging.getLogger("extract_generation")
 
@@ -238,7 +239,9 @@ def full_refresh(conn: duckdb.DuckDBPyConnection) -> None:
     conn.execute(f"DELETE FROM {RAW_SCHEMA}.{CONTROL_TABLE} WHERE dataset = ?", [DATASET])
 
 
-def run(refresh: bool = False, dry_run: bool = False) -> None:
+def run(step: Step, refresh: bool = False, dry_run: bool = False) -> None:
+    """Load new and changed files, reporting progress on step (see pipeline/run_log.py)."""
+
     files = list_files(prefix=ONS_PREFIX, extension=".parquet")
 
     if files.empty:
@@ -262,23 +265,25 @@ def run(refresh: bool = False, dry_run: bool = False) -> None:
         logger.info("%s files to load: %s", len(to_load), list(to_load["file_name"]))
 
         if dry_run:
+            step.skip(f"Dry run: {len(to_load)} file(s) would be loaded")
             return
 
+        step.rows_loaded = 0
         failed = []
         for _, file in to_load.iterrows():
             try:
-                load_file(conn, file)
+                step.rows_loaded += load_file(conn, file)
             except Exception:
                 logger.exception("Failed to load %s", file["file_name"])
                 failed.append(file["file_name"])
+
+        step.message = f"{len(to_load) - len(failed)} of {len(to_load)} file(s) loaded"
 
         if failed:
             raise RuntimeError(f"{len(failed)} file(s) failed to load: {failed}")
 
     finally:
         conn.close()
-
-    logger.info("extract_generation finished successfully")
 
 
 if __name__ == "__main__":
@@ -295,4 +300,5 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
 
-    run(refresh=args.full_refresh, dry_run=args.dry_run)
+    with track_step("extract_generation") as step:
+        run(step, refresh=args.full_refresh, dry_run=args.dry_run)

@@ -15,6 +15,12 @@ clean-targets:
   - "target"
   - "dbt_packages"
 
+# Run log: every executed node is saved in ops.dbt_results (macros/dbt_run_log.sql).
+on-run-start:
+  - "{{ create_dbt_results_table() }}"
+on-run-end:
+  - "{{ log_dbt_results(results) }}"
+
 # Each layer is built in its own DuckDB schema (see macros/generate_schema_name.sql).
 models:
   ons_data:
@@ -36,6 +42,12 @@ models:
       +schema: data_quality
       +materialized: view
       +tags: ["data_quality"]
+
+    # Pipeline run history (ingestion steps and dbt nodes). Exclude with --exclude tag:monitoring
+    monitoring:
+      +schema: monitoring
+      +materialized: view
+      +tags: ["monitoring"]
 
 seeds:
   ons_data:

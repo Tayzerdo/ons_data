@@ -36,9 +36,13 @@ dbt staging -> intermediate -> marts
       |
       v
 Analytics / Tableau
+
+Run log: every ingestion step and dbt node -> ops.* -> monitoring.* views
 ```
 
-Each dbt layer is built in its own DuckDB schema: `staging`, `intermediate`, `marts`, `data_quality`, `reference` (seeds) and `snapshots`.
+`python -m pipeline` runs all steps in order under one run id.
+
+Each dbt layer is built in its own DuckDB schema: `staging`, `intermediate`, `marts`, `data_quality`, `monitoring`, `reference` (seeds) and `snapshots`. The run log is in `ops`.
 
 ---
 
@@ -51,18 +55,54 @@ pip install -r requirements.txt
 cp profiles.yml.example ~/.dbt/profiles.yml   # if you don't have an ons_data profile yet
 dbt deps
 
-# 1. Ingestion (run from the project root)
+# Whole pipeline (run from the project root): ingestion, then dbt build
+python -m pipeline
+python -m pipeline --skip-locations             # without the optional EPE / SIGA loads
+python -m pipeline --from-step dbt_build        # resume from a step after a failure
+
+dbt source freshness
+```
+
+Steps can also run one by one:
+
+```bash
 python -m ingestion.extract_generation          # incremental: only new/changed files
 python -m ingestion.extract_modalidade
 python -m ingestion.extract_epe_plants          # optional: plant coordinates (EPE WebMap)
 python -m ingestion.extract_siga                # optional: plant coordinates (ANEEL SIGA)
-
-# 2. Transformation and tests
 dbt build                                       # seeds, snapshot, models and tests
-dbt source freshness
 ```
 
 `extract_generation` options: `--dry-run` (list files that would be loaded) and `--full-refresh` (reload everything). Set `ONS_DB_PATH` to use another database file.
+
+---
+
+## Run Log and Monitoring
+
+Every run is recorded, so when something breaks you can see which step or dbt node failed, when, and why, also after the terminal is closed.
+
+| Where | What | Written by |
+| ----- | ---- | ---------- |
+| `ops.pipeline_runs` | one row per step execution: status, duration, rows loaded, error message | ingestion scripts and the pipeline runner ([pipeline/run_log.py](pipeline/run_log.py)) |
+| `ops.dbt_results` | one row per dbt model, test, seed and snapshot: status, failures, message | dbt `on-run-end` hook ([macros/dbt_run_log.sql](macros/dbt_run_log.sql)) |
+| `monitoring.mon_pipeline_runs` | one row per run: status, failed step, failed dbt nodes, counts | dbt view |
+| `monitoring.mon_pipeline_issues` | every failed, skipped or warning step / dbt node, with its message | dbt view |
+| `logs/pipeline.log` | ingestion log lines, prefixed with the run id | Python logging (rotating file) |
+| `logs/dbt.log` | dbt's own log | dbt |
+
+Steps of one `python -m pipeline` run share a run id (`PIPELINE_RUN_ID`), so ingestion steps and dbt nodes can be joined. A step's status is `success`, `skipped` (optional source unreachable, or dry run), `failed` or `interrupted`; a step left `running` after its process ended was killed (e.g. out of memory). The run stops at the first failed step, prints a summary and exits with code 1.
+
+```sql
+-- Last runs and where they broke
+select cod_run_id, dsc_run_status, dsc_failed_step, dsc_failed_dbt_nodes
+from monitoring.mon_pipeline_runs
+limit 10;
+
+-- Why
+select dsc_name, dsc_status, dsc_message
+from monitoring.mon_pipeline_issues
+where is_blocking and cod_run_id = '<run id>';
+```
 
 ---
 
@@ -159,7 +199,7 @@ Plant coordinates, one row per located plant, kept apart from `dim_production_pl
 - Match by full CEG, then by CEG core (6 digits + check digit, only when unique in the source).
 - Coordinates outside Brazil's bounding box are discarded; `has_state_mismatch` flags plants whose SIGA state differs from the ONS state.
 - Coverage: `data_quality.dq_plant_location_coverage`. With EPE alone, about half of the plants in `modalidade_usina` are located, covering 92–100% of 2025 generation of individual plants per plant type.
-- Both sources are optional: when a service is unreachable the ingestion logs a warning, keeps the previous load and exits successfully (`--strict` to fail); a source never loaded is treated as empty (macro `optional_source`). `extract_siga --file <path>` loads a CSV downloaded in a browser. Skip the whole chain with `dbt build --exclude tag:plant_location`.
+- Both sources are optional: when a service is unreachable the ingestion logs a warning, keeps the previous load and exits successfully, recording the step as `skipped` (`--strict` to fail); a source never loaded is treated as empty (macro `optional_source`). `extract_siga --file <path>` loads a CSV downloaded in a browser. Skip the whole chain with `dbt build --exclude tag:plant_location`.
 
 ### Dimension: `dim_time`
 
@@ -201,12 +241,14 @@ ons_data/
 ├── ci/                   # CI dbt profile and raw-data sample (fixtures)
 ├── data/                 # local DuckDB database (not committed)
 ├── ingestion/            # Python ingestion (ONS S3 incremental loads; optional ANEEL/EPE locations)
-├── macros/               # entity_key, clean_id, optional_source, generate_schema_name
+├── pipeline/             # pipeline runner (python -m pipeline) and run log
+├── macros/               # entity_key, clean_id, optional_source, generate_schema_name, dbt_run_log
 ├── models/
 │   ├── docs/             # doc blocks: overview page and shared column definitions
 │   ├── staging/
 │   ├── intermediate/
 │   ├── marts/
+│   ├── monitoring/       # pipeline run history (mon_pipeline_runs, mon_pipeline_issues)
 │   └── data_quality/
 ├── seeds/                # aneel_status, ons_operational_modalities
 ├── snapshots/            # snp_modalidade_usina
@@ -234,12 +276,13 @@ ons_data/
 - History of `modalidade_usina` with a dbt snapshot.
 - Data quality tests aligned with the source dictionaries.
 - CI/CD: lint and full dbt build on sample data for every change; dbt docs published to GitHub Pages.
+- Pipeline runner with a run log: every ingestion step and dbt node recorded, with monitoring views showing where a run broke.
 
 ### Backlog
 
 - Investigate operational-stage classification and its effect on generation measurements.
 - Add Airflow orchestration.
-- Improve pipeline monitoring and alerting.
+- Alerting on failed runs (e.g. email or Slack from mon_pipeline_runs).
 - Build Tableau dashboards on top of the validated analytical models.
 - Add Docker support.
 

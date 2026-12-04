@@ -2,10 +2,11 @@
 
 import json
 import logging
-import sys
 import urllib.error
 import urllib.request
 from collections.abc import Callable
+
+from pipeline.run_log import Step
 
 TIMEOUT_SECONDS = 120
 
@@ -28,13 +29,15 @@ def run_optional_load(
     logger: logging.Logger,
     table: str,
     extract: Callable[[], object],
-    load: Callable[[object], None],
+    load: Callable[[object], int],
     strict: bool,
+    step: Step,
 ) -> None:
     """
-    Extract and load an optional source. When the remote service is
-    unreachable, log a warning and exit successfully, keeping the previous
-    content of raw.<table>, unless strict is set.
+    Extract and load an optional source, reporting the rows loaded on step.
+    When the remote service is unreachable, log a warning and mark the step
+    as skipped, keeping the previous content of raw.<table>, unless strict
+    is set.
     """
 
     try:
@@ -48,6 +51,7 @@ def run_optional_load(
             error,
             table,
         )
-        sys.exit(0)
+        step.skip(f"Source unreachable, previous load kept: {error}")
+        return
 
-    load(data)
+    step.rows_loaded = load(data)
