@@ -20,10 +20,17 @@ with daily as (
 
 ),
 
+calendar as (
+
+    select *
+    from {{ ref('dim_date') }}
+
+),
+
 entities as (
 
     select *
-    from {{ ref('dim_power_generation_information') }}
+    from {{ ref('dim_generation_entity') }}
 
 ),
 
@@ -36,14 +43,14 @@ plants as (
 
 select
 
-    -- Date
+    -- Date (from dim_date)
     daily.dte_date,
-    cast(date_trunc('week', daily.dte_date) as date) as dte_week,
-    cast(date_trunc('month', daily.dte_date) as date) as dte_month,
-    extract('year' from daily.dte_date) as num_year,
-    extract('month' from daily.dte_date) as num_month,
-    extract('week' from daily.dte_date) as num_week,
-    extract('isodow' from daily.dte_date) in (6, 7) as is_weekend,
+    calendar.dte_week,
+    calendar.dte_month,
+    calendar.num_year,
+    calendar.num_month,
+    calendar.num_iso_week as num_week,
+    calendar.is_weekend,
 
     -- Generation entity
     daily.cod_generation_entity_key,
@@ -80,6 +87,8 @@ select
     daily.num_hours_negative
 
 from daily
+inner join calendar
+    on daily.dte_date = calendar.dte_date
 inner join entities
     on daily.cod_generation_entity_version_key = entities.cod_generation_entity_version_key
 left join plants

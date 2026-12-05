@@ -4,7 +4,7 @@ models:
   - name: fct_power_generation
     description: >
       Hourly power generation. Grain: one generation entity per hour.
-      Join dim_power_generation_information on cod_generation_entity_version_key
+      Join dim_generation_entity on cod_generation_entity_version_key
       and dim_time on dtm_power_generation = dtm_date.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
@@ -32,7 +32,7 @@ models:
           - not_null
           - relationships:
               arguments:
-                to: ref('dim_power_generation_information')
+                to: ref('dim_generation_entity')
                 field: cod_generation_entity_version_key
       - name: cod_generation_entity_key
         description: "{{ doc('col_cod_generation_entity_key') }}"
@@ -62,9 +62,13 @@ models:
         data_tests:
           - not_null
       - name: dte_date
-        description: Generation day (Brasília local time).
+        description: Generation day (Brasília local time). Join key to dim_date.
         data_tests:
           - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: dte_date
       - name: cod_generation_entity_version_key
         description: >
           Version valid at the last reported hour of the day.
@@ -73,7 +77,7 @@ models:
           - not_null
           - relationships:
               arguments:
-                to: ref('dim_power_generation_information')
+                to: ref('dim_generation_entity')
                 field: cod_generation_entity_version_key
       - name: val_generation_mwh
         description: Generation of the day in MWh (sum of hourly MWmed). NULL when no hour has a value.
@@ -90,34 +94,12 @@ models:
       - name: num_hours_negative
         description: Hours with a negative value.
 
-  - name: fct_power_generation_current
+  - name: dim_generation_entity
     description: >
-      All entities reported at the latest published hour of the fact table
-      (a global snapshot, not the latest value of each entity). Same columns
-      as fct_power_generation.
-    columns:
-      - name: dtm_power_generation
-        description: Latest published hour (the same for every row).
-        data_tests:
-          - not_null
-      - name: cod_generation_entity_version_key
-        description: "{{ doc('col_cod_generation_entity_version_key') }}"
-        data_tests:
-          - not_null
-      - name: cod_generation_entity_key
-        description: "{{ doc('col_cod_generation_entity_key') }}"
-      - name: val_power_generation
-        description: "{{ doc('col_val_power_generation') }}"
-      - name: is_val_power_generation_missing
-        description: "{{ doc('col_is_val_power_generation_missing') }}"
-      - name: is_val_power_generation_negative
-        description: "{{ doc('col_is_val_power_generation_negative') }}"
-
-  - name: dim_power_generation_information
-    description: >
-      Generation entity versions (SCD2). A new version starts when name, plant
-      type, fuel, operational modality, subsystem id, state id or ids change.
-      dtm_valid_to is exclusive and NULL for the current version.
+      Generation entity versions (SCD2). A new version starts when plant type,
+      fuel, operational modality, subsystem id, state id or ids change. The
+      plant name is type 1 (latest name on every version). dtm_valid_to is
+      exclusive and NULL for the current version.
     columns:
       - name: cod_generation_entity_version_key
         description: "{{ doc('col_cod_generation_entity_version_key') }}"
@@ -135,7 +117,7 @@ models:
       - name: id_aneel_generation_enterprise
         description: "{{ doc('col_id_aneel_generation_enterprise') }}"
       - name: dsc_plant_name
-        description: "{{ doc('col_dsc_plant_name') }}"
+        description: "{{ doc('col_dsc_plant_name') }} Latest name of the entity, on every version (type 1)."
       - name: dsc_plant_type
         description: "{{ doc('col_dsc_plant_type') }}"
       - name: dsc_fuel_type
@@ -193,6 +175,13 @@ models:
         description: Last generation hour reported in the version.
       - name: is_current
         description: True for the latest version of the entity (exactly one per entity).
+      - name: is_last_hour_reported
+        description: >
+          True on every version of an entity that has a record at the latest
+          hour published by ONS: the entities currently reporting. Entity-level,
+          so filtering the fact on it keeps the whole history of those entities.
+          ONS publishes the latest day in parts, so entities not yet published
+          for that day are false until their part arrives.
 
   - name: dim_production_plants
     description: >
@@ -239,6 +228,13 @@ models:
         description: >
           True when the plant's source records disagree on name, operational
           modality, state, ANEEL status or authorized power.
+      - name: has_generation_data
+        description: >
+          True when the plant is matched to a generation entity, i.e. it has its
+          own generation series. Most small Tipo II-C and Tipo III plants are
+          reported by ONS only inside aggregated entities and are false.
+        data_tests:
+          - not_null
 
   - name: dim_production_plant_locations
     description: >
@@ -281,6 +277,53 @@ models:
         description: Plant phase in SIGA, or Existing / Planned in EPE.
       - name: has_state_mismatch
         description: "{{ doc('col_has_state_mismatch') }}"
+
+  - name: dim_date
+    description: >
+      Daily calendar (one row per day) for daily facts and reports, derived from
+      dim_time so both calendars share one definition. Join
+      fct_power_generation_daily and rpt_generation_daily on dte_date.
+      Calendar and ISO-week attributes are separate: use num_iso_year with num_iso_week.
+    columns:
+      - name: dte_date
+        description: Day (Brasília local time). Join key of the daily tables.
+        data_tests:
+          - unique
+          - not_null
+      - name: num_year
+        description: Calendar year.
+      - name: num_quarter
+        description: Calendar quarter (1–4).
+      - name: num_month
+        description: Calendar month (1–12).
+      - name: num_day
+        description: Day of the month (1–31).
+      - name: num_day_of_week
+        description: ISO day of the week (1 = Monday, 7 = Sunday).
+      - name: num_iso_year
+        description: ISO year the week belongs to (can differ from num_year in the first and last days of the year).
+      - name: num_iso_week
+        description: ISO week number (1–53). Use with num_iso_year.
+      - name: dte_week
+        description: Monday of the ISO week.
+      - name: dte_month
+        description: First day of the month.
+      - name: dte_quarter
+        description: First day of the quarter.
+      - name: dte_year
+        description: First day of the year.
+      - name: dsc_week
+        description: ISO week label, e.g. 'Week 05, 2025'.
+      - name: dsc_month
+        description: Month label, e.g. 'January 2025'.
+      - name: dsc_quarter
+        description: Quarter label, e.g. 'Q1 2025'.
+      - name: dsc_year
+        description: Year label, e.g. '2025'.
+      - name: dsc_weekday
+        description: Weekday name in English, e.g. 'Monday'.
+      - name: is_weekend
+        description: True on Saturday and Sunday.
 
   - name: dim_time
     description: >

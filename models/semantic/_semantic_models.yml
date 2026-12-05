@@ -56,10 +56,10 @@ semantic_models:
 
   - name: generation_entity_versions
     description: >
-      Generation entity versions (dim_power_generation_information, SCD2).
+      Generation entity versions (dim_generation_entity, SCD2).
       The fact points to the version valid at each hour, so attributes are
       historically correct.
-    model: ref('dim_power_generation_information')
+    model: ref('dim_generation_entity')
     entities:
       - name: generation_entity_version
         type: primary
@@ -108,6 +108,8 @@ semantic_models:
       - name: is_current_version
         type: categorical
         expr: is_current
+      - name: is_last_hour_reported
+        type: categorical
 
   - name: production_plants
     description: Production plants from modalidade_usina at plant grain (dim_production_plants).
@@ -124,4 +126,6 @@ semantic_models:
         type: categorical
         expr: dsc_operational_centers
       - name: has_conflicting_attributes
+        type: categorical
+      - name: has_generation_data
         type: categorical

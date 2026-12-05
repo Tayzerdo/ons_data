@@ -22,7 +22,7 @@ Stable across versions: an entity keeps its key when its attributes change.
 
 {% docs col_cod_generation_entity_version_key %}
 Surrogate key of one version of a generation entity (SCD type 2).
-The fact table joins `dim_power_generation_information` on this column.
+The fact table joins `dim_generation_entity` on this column.
 Joining on `cod_generation_entity_key` alone duplicates the rows of entities
 with more than one version.
 {% enddocs %}

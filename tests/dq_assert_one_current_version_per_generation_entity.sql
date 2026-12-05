@@ -1,7 +1,7 @@
 with versions as (
 
     select *
-    from {{ ref('dim_power_generation_information') }}
+    from {{ ref('dim_generation_entity') }}
 
 )
 
