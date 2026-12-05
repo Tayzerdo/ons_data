@@ -33,7 +33,7 @@ Python Ingestion (incremental, per file)
 DuckDB raw            -> dbt snapshot (history of modalidade_usina)
       |
       v
-dbt staging -> intermediate -> marts -> reporting / ml
+dbt staging -> intermediate -> marts -> reporting
       |
       v
 Analytics / Tableau
@@ -43,7 +43,7 @@ Run log: every ingestion step and dbt node -> ops.* -> monitoring.* views
 
 `python -m pipeline` runs all steps in order under one run id.
 
-Each dbt layer is built in its own DuckDB schema: `staging`, `intermediate`, `marts`, `reporting`, `ml`, `data_quality`, `monitoring`, `reference` (seeds) and `snapshots`. The run log is in `ops`.
+Each dbt layer is built in its own DuckDB schema: `staging`, `intermediate`, `marts`, `reporting`, `data_quality`, `monitoring`, `reference` (seeds) and `snapshots`. The run log is in `ops`.
 
 ---
 
@@ -171,7 +171,7 @@ Join the dimension on **`cod_generation_entity_version_key`**. Joining on `cod_g
 
 `fct_power_generation_current` holds the latest published hour (a global snapshot, not the latest value of each entity).
 
-`fct_power_generation_daily` aggregates the fact to one generation entity per day (MWh, average and peak MW, hours reported / missing). It is the single definition of daily generation, shared by `rpt_generation_daily` and the ML features.
+`fct_power_generation_daily` aggregates the fact to one generation entity per day (MWh, average and peak MW, hours reported / missing). It is the single definition of daily generation, used by `rpt_generation_daily`.
 
 ### Dimension: `dim_power_generation_information` (SCD type 2)
 
@@ -273,39 +273,6 @@ The definitions are dbt Semantic Layer YAML: locally they are queried with the M
 
 ---
 
-## Machine Learning Features
-
-Feature tables for data science live in their own folder and schema ([models/ml/](models/ml/), schema `ml`, tag `ml`), apart from the stakeholder tables. Each is also exported to Parquet after it is built, so notebooks read it without opening the database:
-
-```python
-import pandas as pd
-df = pd.read_parquet("data/ml/ml_generation_daily_features.parquet")
-train = df[df.is_training_row & (df.dte_date < pd.Timestamp("2025-01-01"))]
-```
-
-### `ml_generation_daily_features`
-
-Training table for **next-day generation forecasting**. **Grain:** one generation entity per day D. Each row holds what is known at the end of D and the target, the generation of D+1 (`val_target_generation_mwh_next_day`).
-
-| Group | Features |
-| ----- | -------- |
-| Generation (days ≤ D) | day D, lags D-1 and D-7, 7- and 28-day averages, 7-day standard deviation / min / max, peak hourly MW, capacity factor and its 7-day average |
-| Entity (valid on D) | plant type, fuel, operational modality, entity category, aggregated / forecast flags, subsystem, state, authorized power |
-| Calendar (target day) | day of week, month, day of year, weekend |
-| Data quality | hours with a value, complete-day flag, days reported and missing-hour share over 7 days, history length |
-
-**Point-in-time correct (no leakage):** features only use days ≤ D, entity attributes come from the SCD2 version valid on D, and the target is the only column that looks at D+1. Windows are on calendar days, so a missing day gives a NULL lag instead of a shifted one. The singular test `dq_assert_ml_features_point_in_time` recomputes the lags and the target from `fct_power_generation_daily` and fails on any mismatch.
-
-Notes for modeling:
-
-- Train on `is_training_row` (complete day D and complete target day).
-- Split train / test **by date**, never at random: rolling features would leak across a random split.
-- `is_forecast` entities (Pequenas Usinas Tipo III) carry ONS forecasts, not measurements: consider excluding them.
-- `val_authorized_power_mw` and the capacity factors use the **current** authorized power, not the historical one.
-- The export directory is the dbt var `ml_export_dir` (default `data/ml`, committed with a `.gitkeep`; Parquet files are gitignored). `--vars '{ml_export_dir: none}'` skips the export.
-
----
-
 ## Data Quality
 
 Source values are **preserved and flagged**, never silently removed.
@@ -339,7 +306,7 @@ Monitoring views in the `data_quality` schema (tag `data_quality`): reconciliati
 ons_data/
 ├── .github/workflows/    # CI/CD (lint, dbt build on sample data, docs to GitHub Pages)
 ├── ci/                   # CI dbt profile and raw-data sample (fixtures)
-├── data/                 # local DuckDB database (not committed); ml/ holds the Parquet exports
+├── data/                 # local DuckDB database (not committed)
 ├── ingestion/            # Python ingestion (ONS S3 incremental loads; optional ANEEL/EPE locations)
 ├── pipeline/             # pipeline runner (python -m pipeline) and run log
 ├── macros/               # entity_key, clean_id, optional_source, generate_schema_name, dbt_run_log
@@ -349,7 +316,6 @@ ons_data/
 │   ├── intermediate/
 │   ├── marts/
 │   ├── reporting/        # wide, pre-joined tables for BI and operations (rpt_*)
-│   ├── ml/               # feature tables for data science (ml_*), exported to Parquet
 │   ├── semantic/         # semantic models and metrics (MetricFlow)
 │   ├── monitoring/       # pipeline run history (mon_pipeline_runs, mon_pipeline_issues)
 │   └── data_quality/
@@ -381,7 +347,6 @@ ons_data/
 - CI/CD: lint and full dbt build on sample data for every change; dbt docs published to GitHub Pages.
 - Pipeline runner with a run log: every ingestion step and dbt node recorded, with monitoring views showing where a run broke.
 - Semantic layer (MetricFlow metrics over the star schema) and reporting tables for BI and operations (daily, current, plant locations).
-- Point-in-time ML feature table for next-day generation forecasting, exported to Parquet.
 
 ### Backlog
 
@@ -389,7 +354,6 @@ ons_data/
 - Add Airflow orchestration.
 - Alerting on failed runs (e.g. email or Slack from mon_pipeline_runs).
 - Build Tableau dashboards on the `reporting` tables (and declare them as dbt exposures).
-- More ML feature sets (hourly profiles, subsystem-level totals) and a baseline forecasting notebook.
 - Add Docker support.
 
 ## Project Goal

@@ -1,9 +1,8 @@
 {#
     Grain: one generation entity per day.
 
-    Daily aggregation of fct_power_generation, shared by the reporting table
-    (rpt_generation_daily) and the ML features (ml_generation_daily_features),
-    so "daily generation" has a single definition.
+    Daily aggregation of fct_power_generation, the single definition of
+    "daily generation" (used by rpt_generation_daily).
 
     cod_generation_entity_version_key is the version valid at the last reported
     hour of the day (a version change within a day is rare). Days are Brasília

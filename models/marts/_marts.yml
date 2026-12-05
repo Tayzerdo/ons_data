@@ -48,7 +48,7 @@ models:
   - name: fct_power_generation_daily
     description: >
       Daily generation per generation entity, aggregated from
-      fct_power_generation. Shared by rpt_generation_daily and the ML features.
+      fct_power_generation. Used by rpt_generation_daily.
       Grain: one generation entity per day.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
