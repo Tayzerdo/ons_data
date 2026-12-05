@@ -18,7 +18,7 @@ versions as (
         cod_generation_entity_key,
         dtm_valid_from,
         dtm_last_generation
-    from {{ ref('dim_power_generation_information') }}
+    from {{ ref('dim_generation_entity') }}
 
 )
 
