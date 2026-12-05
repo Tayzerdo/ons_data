@@ -10,10 +10,11 @@ transformed with dbt on DuckDB into a dimensional model.
 | ----- | ----- | ---------- |
 | `fct_power_generation` | generation entity × hour | generation measures |
 | `fct_power_generation_daily` | generation entity × day | daily generation measures |
-| `dim_power_generation_information` | generation entity version (SCD2) | plant type, fuel, modality, subsystem, state |
-| `dim_production_plants` | production plant | authorized power, ANEEL status, operation centers |
+| `dim_generation_entity` | generation entity version (SCD2) | plant type, fuel, modality, subsystem, state |
+| `dim_production_plants` | production plant (full registry) | authorized power, ANEEL status, operation centers; `has_generation_data` |
 | `dim_production_plant_locations` | located plant (optional) | coordinates for maps |
-| `dim_time` | hour | calendar and ISO-week attributes |
+| `dim_time` | hour | calendar and ISO-week attributes; semantic time spine |
+| `dim_date` | day | daily calendar for the daily tables |
 
 Reporting tables (`reporting` schema), every attribute pre-joined for BI tools:
 
@@ -28,7 +29,9 @@ For metric questions ("total generation by fuel type and month"), use the
 the SCD2 version join.
 
 Join the fact to the generation dimension on `cod_generation_entity_version_key`,
-and to `dim_time` on `dtm_power_generation = dtm_date`.
+and to `dim_time` on `dtm_power_generation = dtm_date`. Daily tables join `dim_date`
+on `dte_date`. Filter `dim_generation_entity.is_last_hour_reported` for the entities
+currently reporting.
 
 ## Layers
 

@@ -2,6 +2,10 @@
     Grain: one version of a generation entity (SCD type 2).
     Join the fact on cod_generation_entity_version_key; joining on
     cod_generation_entity_key alone duplicates rows of entities with several versions.
+
+    Entity-level (type 1) columns have the same value on every version of an
+    entity: dsc_plant_name (latest name) and is_last_hour_reported. Filtering
+    the fact on them keeps the entity's whole history.
 #}
 with versions as (
 
@@ -53,7 +57,11 @@ select
     versions.dtm_valid_from,
     versions.dtm_valid_to,
     versions.dtm_last_generation,
-    versions.is_current
+    versions.is_current,
+    -- Entity-level: the entity reported at the latest published hour
+    max(versions.dtm_last_generation) over (partition by versions.cod_generation_entity_key)
+        = max(versions.dtm_last_generation) over ()
+        as is_last_hour_reported
 from versions
 left join modalities
     on versions.cod_operational_modality = modalities.cod_operational_modality

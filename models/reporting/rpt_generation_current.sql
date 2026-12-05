@@ -8,8 +8,10 @@
 
     ONS publishes the latest day in parts (e.g. 243 of 692 entities first), so
     an entity's last reported hour can be earlier than the latest published
-    hour: such entities are kept, with is_reporting_latest_hour = false and
+    hour: such entities are kept, with is_last_hour_reported = false and
     num_hours_behind > 0, instead of disappearing.
+
+    Active, producing entities: is_last_hour_reported and is_generating.
 
     "Latest" is the latest hour published by ONS, not the wall clock.
 #}
@@ -46,7 +48,7 @@ last_reported as (
 entities as (
 
     select *
-    from {{ ref('dim_power_generation_information') }}
+    from {{ ref('dim_generation_entity') }}
 
 ),
 
@@ -63,7 +65,7 @@ select
     last_reported.dtm_power_generation as dtm_last_reported_hour,
     last_reported.dtm_latest_hour,
     last_reported.dtm_power_generation = last_reported.dtm_latest_hour
-        as is_reporting_latest_hour,
+        as is_last_hour_reported,
     date_diff('hour', last_reported.dtm_power_generation, last_reported.dtm_latest_hour)
         as num_hours_behind,
 
@@ -89,6 +91,7 @@ select
 
     -- Last reported hour
     last_reported.val_power_generation as val_generation_mw,
+    coalesce(last_reported.val_power_generation > 0, false) as is_generating,
     last_reported.is_val_power_generation_missing as is_value_missing,
     last_reported.is_val_power_generation_negative as is_value_negative,
     case
