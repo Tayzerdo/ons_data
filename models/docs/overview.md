@@ -23,12 +23,6 @@ Reporting tables (`reporting` schema), every attribute pre-joined for BI tools:
 | `rpt_generation_current` | generation entity reporting in the last 7 days | operations: last reported hour, load factor, entities lagging behind |
 | `rpt_plant_locations` | generation entity | maps: coordinates, or state for entities without one |
 
-Data science (`ml` schema, also exported to `data/ml/*.parquet`):
-
-| Model | Grain | Use it for |
-| ----- | ----- | ---------- |
-| `ml_generation_daily_features` | generation entity × day | next-day generation forecasting; point-in-time features and target |
-
 For metric questions ("total generation by fuel type and month"), use the
 **semantic layer** (`models/semantic/`): MetricFlow writes the joins, including
 the SCD2 version join.

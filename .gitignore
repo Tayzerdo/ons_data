@@ -6,8 +6,7 @@ logs/
 # DuckDB database files and temp locks
 *.duckdb
 *.duckdb.wal
-data/*.duckdb
-data/ml/*.parquet
+data/
 
 # Python
 __pycache__/
