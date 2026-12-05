@@ -354,7 +354,6 @@ ons_data/
 - Add Airflow orchestration.
 - Alerting on failed runs (e.g. email or Slack from mon_pipeline_runs).
 - Build Tableau dashboards on the `reporting` tables (and declare them as dbt exposures).
-- Feature models for data science (`models/ml/`).
 - Add Docker support.
 
 ## Project Goal
