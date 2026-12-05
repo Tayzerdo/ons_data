@@ -45,7 +45,7 @@ models:
           - not_null
           - relationships:
               arguments:
-                to: ref('dim_power_generation_information')
+                to: ref('dim_generation_entity')
                 field: cod_generation_entity_version_key
       - name: dsc_plant_name
         description: "{{ doc('col_dsc_plant_name') }}"
@@ -134,6 +134,8 @@ models:
         description: "{{ doc('col_id_state') }}. Used to place entities without coordinates."
       - name: dsc_state_name
         description: "{{ doc('col_dsc_state_name') }}"
+      - name: is_last_hour_reported
+        description: The entity reported at the latest published hour (currently reporting).
       - name: cod_plant_entity_key
         description: Matched production plant (NULL for aggregated entities and unmatched plants).
       - name: dsc_aneel_status
@@ -180,7 +182,8 @@ models:
       entity that reported in the last 7 days, with its generation and load
       factor at its last reported hour. ONS publishes the latest day in parts,
       so entities that have not reported the latest hour yet are kept and
-      flagged (is_reporting_latest_hour, num_hours_behind). "Latest" is the
+      flagged (is_last_hour_reported, num_hours_behind). Active, producing
+      entities: is_last_hour_reported and is_generating. "Latest" is the
       latest hour published by ONS, not the wall clock.
     columns:
       - name: dtm_last_reported_hour
@@ -191,8 +194,10 @@ models:
         description: Latest hour published by ONS (the same on every row).
         data_tests:
           - not_null
-      - name: is_reporting_latest_hour
-        description: True when the entity's last reported hour is the latest published hour.
+      - name: is_last_hour_reported
+        description: >
+          True when the entity's last reported hour is the latest published
+          hour (same as dim_generation_entity.is_last_hour_reported).
       - name: num_hours_behind
         description: >
           Hours between the entity's last report and the latest published hour
@@ -242,6 +247,8 @@ models:
         description: Current authorized power of the matched plant in MW.
       - name: val_generation_mw
         description: Generation at the last reported hour in MW (NULL when the source value is missing).
+      - name: is_generating
+        description: True when val_generation_mw > 0 at the last reported hour (producing).
       - name: is_value_missing
         description: "{{ doc('col_is_val_power_generation_missing') }}"
       - name: is_value_negative

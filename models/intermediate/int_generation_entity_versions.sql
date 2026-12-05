@@ -3,14 +3,18 @@
 {#
     Grain: one version of a generation entity (SCD type 2).
 
-    A new version starts whenever any descriptive attribute differs from the
+    A new version starts whenever an analytical attribute (ONS id, CEG, plant
+    type, fuel, operational modality, subsystem id, state id) differs from the
     previous hour of the same entity (gaps-and-islands). Unlike a GROUP BY on
     the attributes, a change A -> B -> A produces three versions, so version
     periods never overlap.
 
-    Subsystem and state are versioned by their ids only: their names are labels
-    that ONS republished differently for a single month (e.g. 'SME SUDESTE' in
-    May/2026 only) without any real change. Each version keeps the latest name.
+    Names are labels, not analytical attributes, and are type 1:
+    - the plant name is the entity's latest name on every version (ONS renames
+      plants often, e.g. 'jorge lacerda iv' -> 'jorge lacerda c' ->
+      'u.jlacerda c': 271 of 279 former version changes were renames only);
+    - subsystem and state names keep the latest name within each version
+      (ONS republished them differently for single months, e.g. 'SME SUDESTE').
 #}
 with generation as (
 
@@ -36,7 +40,7 @@ hashed as (
     select
         *,
         {{ dbt_utils.generate_surrogate_key([
-            'id_ons_plant', 'id_aneel_generation_enterprise', 'dsc_plant_name',
+            'id_ons_plant', 'id_aneel_generation_enterprise',
             'dsc_plant_type', 'dsc_fuel_type', 'cod_operational_modality',
             'id_subsystem', 'id_state'
         ]) }} as cod_attribute_hash
@@ -81,7 +85,6 @@ versions as (
         num_version,
         min(id_ons_plant) as id_ons_plant,
         min(id_aneel_generation_enterprise) as id_aneel_generation_enterprise,
-        min(dsc_plant_name) as dsc_plant_name,
         min(dsc_plant_type) as dsc_plant_type,
         min(dsc_fuel_type) as dsc_fuel_type,
         min(cod_operational_modality) as cod_operational_modality,
@@ -94,18 +97,32 @@ versions as (
     from numbered
     group by cod_generation_entity_key, num_version
 
+),
+
+-- Type 1: the latest plant name of each entity, shown on all its versions
+latest_names as (
+
+    select
+        cod_generation_entity_key,
+        arg_max(dsc_plant_name, dtm_power_generation) as dsc_plant_name
+    from generation
+    group by cod_generation_entity_key
+
 )
 
 select
-    {{ dbt_utils.generate_surrogate_key(['cod_generation_entity_key', 'dtm_valid_from']) }}
+    {{ dbt_utils.generate_surrogate_key(['versions.cod_generation_entity_key', 'versions.dtm_valid_from']) }}
         as cod_generation_entity_version_key,
-    *,
+    versions.*,
+    latest_names.dsc_plant_name,
     -- exclusive upper bound: start of the next version (NULL for the current one)
-    lead(dtm_valid_from) over (
-        partition by cod_generation_entity_key
-        order by num_version
+    lead(versions.dtm_valid_from) over (
+        partition by versions.cod_generation_entity_key
+        order by versions.num_version
     ) as dtm_valid_to,
-    num_version = max(num_version) over (
-        partition by cod_generation_entity_key
+    versions.num_version = max(versions.num_version) over (
+        partition by versions.cod_generation_entity_key
     ) as is_current
 from versions
+inner join latest_names
+    on versions.cod_generation_entity_key = latest_names.cod_generation_entity_key

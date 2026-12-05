@@ -33,7 +33,7 @@ Python Ingestion (incremental, per file)
 DuckDB raw            -> dbt snapshot (history of modalidade_usina)
       |
       v
-dbt staging -> intermediate -> marts -> reporting / ml
+dbt staging -> intermediate -> marts -> reporting
       |
       v
 Analytics / Tableau
@@ -43,7 +43,7 @@ Run log: every ingestion step and dbt node -> ops.* -> monitoring.* views
 
 `python -m pipeline` runs all steps in order under one run id.
 
-Each dbt layer is built in its own DuckDB schema: `staging`, `intermediate`, `marts`, `reporting`, `ml`, `data_quality`, `monitoring`, `reference` (seeds) and `snapshots`. The run log is in `ops`.
+Each dbt layer is built in its own DuckDB schema: `staging`, `intermediate`, `marts`, `reporting`, `data_quality`, `monitoring`, `reference` (seeds) and `snapshots`. The run log is in `ops`.
 
 ---
 
@@ -158,26 +158,51 @@ These aggregated entities have no plant-by-plant counterpart in `modalidade_usin
 
 ## Data Modeling
 
+```text
+                 dim_time (hour)                       dim_date (day)
+                      | dtm_power_generation = dtm_date     | dte_date
+                      |                                     |
+ fct_power_generation (entity x hour) --aggregated--> fct_power_generation_daily (entity x day)
+          |                                                 |
+          +---------- cod_generation_entity_version_key ----+
+          v
+ dim_generation_entity (SCD2: one row per version of a generation entity)
+          | cod_plant_entity_key (individual plants only)
+          v
+ dim_production_plants (plant registry) --1:1--> dim_production_plant_locations (optional)
+```
+
+### Design decisions
+
+| # | Decision | Why |
+| - | -------- | --- |
+| 1 | SCD2 versions only on analytical attributes (ids, plant type, fuel, operational modality, subsystem, state). The plant name is type 1: the latest name on every version. | 271 of 279 former versions were plant renames only (e.g. 'jorge lacerda iv' -> 'jorge lacerda c' -> 'u.jlacerda c'); every remaining version is a real change. |
+| 2 | The generation dimension is `dim_generation_entity`. | A generation entity is not always a plant (clusters, small-plant groups, MMGD); the name matches the key `cod_generation_entity_key`. |
+| 3 | One definition of "current": `rpt_generation_current` (every entity at its last reported hour). The entity-level flag `is_last_hour_reported` (on `dim_generation_entity`, the reporting tables and the semantic layer) selects the entities currently reporting; `is_generating` adds MW > 0. | The former `fct_power_generation_current` (only entities at the single latest hour) gave a second, conflicting definition. Entity-level, so filtering the fact keeps the whole history of active entities. |
+| 4 | `dim_production_plants` keeps the full registry with `has_generation_data`. | Of 6,057 plants only 549 have their own generation series: ONS reports small Tipo II-C / Tipo III plants only inside aggregated entities and does not publish group membership. The registry is still useful for plant counts and authorized power. |
+| 5 | Daily calendar `dim_date`, derived from `dim_time`. | Daily tables join one calendar instead of computing their own date columns; hourly and daily calendars share one definition. |
+| 6 | Plant attributes (authorized power, ANEEL status) are type 1. | History of `modalidade_usina` exists only from the first snapshot (December 2026), so an SCD2 plant dimension would add no earlier history. Capacity factors use the current authorized power. |
+
 ### Fact: `fct_power_generation`
 
 **Grain:** one generation entity per hour.
 
 - `dtm_power_generation`
-- `cod_generation_entity_version_key` → `dim_power_generation_information`
+- `cod_generation_entity_version_key` → `dim_generation_entity`
 - `cod_generation_entity_key`
 - `val_power_generation` (MWmed), `is_val_power_generation_missing`, `is_val_power_generation_negative`
 
 Join the dimension on **`cod_generation_entity_version_key`**. Joining on `cod_generation_entity_key` alone duplicates the rows of entities that have more than one version.
 
-`fct_power_generation_current` holds the latest published hour (a global snapshot, not the latest value of each entity).
+`fct_power_generation_daily` aggregates the fact to one generation entity per day (MWh, average and peak MW, hours reported / missing). It is the single definition of daily generation, used by `rpt_generation_daily`; join `dim_date` on `dte_date`.
 
-`fct_power_generation_daily` aggregates the fact to one generation entity per day (MWh, average and peak MW, hours reported / missing). It is the single definition of daily generation, shared by `rpt_generation_daily` and the ML features.
+### Dimension: `dim_generation_entity` (SCD type 2)
 
-### Dimension: `dim_power_generation_information` (SCD type 2)
-
-One row per version of a generation entity. A new version starts when plant name, plant type, fuel type, operational modality, subsystem id, state id or identifiers change. Versions are built with gaps-and-islands, so a change A → B → A produces three non-overlapping versions.
+One row per version of a generation entity. A new version starts when plant type, fuel type, operational modality, subsystem id, state id or identifiers change (decision 1). Versions are built with gaps-and-islands, so a change A → B → A produces three non-overlapping versions.
 
 Main columns: `cod_generation_entity_version_key`, `cod_generation_entity_key`, `num_version`, descriptive attributes, `dsc_entity_category`, `is_aggregated_entity`, `is_forecast`, `cod_plant_entity_key`, `dsc_plant_match_method`, `dtm_valid_from`, `dtm_valid_to` (exclusive, NULL for the current version), `dtm_last_generation`, `is_current`.
+
+Entity-level (type 1) columns have the same value on every version: `dsc_plant_name` (latest name) and `is_last_hour_reported` (the entity reported at the latest published hour).
 
 ### Generation Entity Key
 
@@ -192,7 +217,7 @@ Main columns: `cod_generation_entity_version_key`, `cod_generation_entity_key`, 
 
 ### Dimension: `dim_production_plants`
 
-`modalidade_usina` has one record per plant × operation center × connection point × authorized power. The dimension is at plant grain (`cod_plant_entity_key`): operation centers and connection points are listed, authorized power is given as min/max, and `has_conflicting_attributes` flags plants whose records disagree. The record-level data is in `stg_production_plants`.
+`modalidade_usina` has one record per plant × operation center × connection point × authorized power. The dimension is at plant grain (`cod_plant_entity_key`): operation centers and connection points are listed, authorized power is given as min/max, and `has_conflicting_attributes` flags plants whose records disagree. `has_generation_data` marks the plants matched to a generation entity, i.e. with their own generation series (decision 4). The record-level data is in `stg_production_plants`.
 
 ### Optional: `dim_production_plant_locations`
 
@@ -204,9 +229,9 @@ Plant coordinates, one row per located plant, kept apart from `dim_production_pl
 - Coverage: `data_quality.dq_plant_location_coverage`. With EPE alone, about half of the plants in `modalidade_usina` are located, covering 92–100% of 2025 generation of individual plants per plant type.
 - Both sources are optional: when a service is unreachable the ingestion logs a warning, keeps the previous load and exits successfully, recording the step as `skipped` (`--strict` to fail); a source never loaded is treated as empty (macro `optional_source`). `extract_siga --file <path>` loads a CSV downloaded in a browser. Skip the whole chain with `dbt build --exclude tag:plant_location`.
 
-### Dimension: `dim_time`
+### Calendars: `dim_time` and `dim_date`
 
-Hourly calendar covering the full years present in the fact. Calendar year/month/quarter and ISO year/week are separate columns. It is also the time spine of the semantic layer.
+`dim_time` is the hourly calendar covering the full years present in the fact; calendar year/month/quarter and ISO year/week are separate columns. It is also the time spine of the semantic layer. `dim_date` is the daily calendar (one row per day) derived from it, for the daily tables (decision 5).
 
 ---
 
@@ -226,13 +251,13 @@ Wide tables with every attribute pre-joined (plant name and type, fuel, operatio
 | Table | Grain | For |
 | ----- | ----- | --- |
 | `rpt_generation_daily` | generation entity × day (~3.6M rows instead of 88M hourly) | trends: daily MWh, average and peak MW, capacity factor, hours reported / missing; date, ISO week (`dte_week`, `num_week`), month and year columns |
-| `rpt_generation_current` | generation entity that reported in the last 7 days | operations: MW and load factor at each entity's last reported hour, whether that is the latest published hour and how many hours it lags (`num_hours_behind`) |
+| `rpt_generation_current` | generation entity that reported in the last 7 days | operations: MW and load factor at each entity's last reported hour, whether that is the latest published hour (`is_last_hour_reported`), how many hours it lags (`num_hours_behind`) and whether it is producing (`is_generating`) |
 | `rpt_plant_locations` | generation entity (current version) | maps: coordinates of individual plants (ANEEL SIGA / EPE WebMap); others, including aggregated groups, placed by state (`dsc_location_precision`) |
 
 Notes:
 
 - `rpt_generation_daily` takes attributes from the dimension version valid at the last reported hour of the day; `dq_assert_rpt_generation_daily_matches_fact` checks that daily totals match the hourly fact for every year.
-- ONS publishes the latest day in parts (e.g. 243 of 692 entities first). `rpt_generation_current` keeps entities that have not reported the latest hour yet, flagged with `is_reporting_latest_hour = false` and `num_hours_behind`, instead of dropping them. "Latest" is the latest hour published by ONS, not the wall clock.
+- ONS publishes the latest day in parts (e.g. 243 of 692 entities first). `rpt_generation_current` keeps entities that have not reported the latest hour yet, flagged with `is_last_hour_reported = false` and `num_hours_behind`, instead of dropping them. Active, producing entities: `is_last_hour_reported and is_generating`. "Latest" is the latest hour published by ONS, not the wall clock.
 - Plant attributes (ANEEL status, authorized power) are current values.
 - `rpt_plant_locations` is part of the optional location chain (`--exclude tag:plant_location` skips it).
 
@@ -242,7 +267,7 @@ Semantic models declare how the marts join and what can be aggregated; MetricFlo
 
 ```text
 generation (fct_power_generation)
-   --generation_entity_version-->  generation_entity_versions (dim_power_generation_information)
+   --generation_entity_version-->  generation_entity_versions (dim_generation_entity)
                                       --production_plant-->  production_plants (dim_production_plants)
 ```
 
@@ -273,39 +298,6 @@ The definitions are dbt Semantic Layer YAML: locally they are queried with the M
 
 ---
 
-## Machine Learning Features
-
-Feature tables for data science live in their own folder and schema ([models/ml/](models/ml/), schema `ml`, tag `ml`), apart from the stakeholder tables. Each is also exported to Parquet after it is built, so notebooks read it without opening the database:
-
-```python
-import pandas as pd
-df = pd.read_parquet("data/ml/ml_generation_daily_features.parquet")
-train = df[df.is_training_row & (df.dte_date < pd.Timestamp("2025-01-01"))]
-```
-
-### `ml_generation_daily_features`
-
-Training table for **next-day generation forecasting**. **Grain:** one generation entity per day D. Each row holds what is known at the end of D and the target, the generation of D+1 (`val_target_generation_mwh_next_day`).
-
-| Group | Features |
-| ----- | -------- |
-| Generation (days ≤ D) | day D, lags D-1 and D-7, 7- and 28-day averages, 7-day standard deviation / min / max, peak hourly MW, capacity factor and its 7-day average |
-| Entity (valid on D) | plant type, fuel, operational modality, entity category, aggregated / forecast flags, subsystem, state, authorized power |
-| Calendar (target day) | day of week, month, day of year, weekend |
-| Data quality | hours with a value, complete-day flag, days reported and missing-hour share over 7 days, history length |
-
-**Point-in-time correct (no leakage):** features only use days ≤ D, entity attributes come from the SCD2 version valid on D, and the target is the only column that looks at D+1. Windows are on calendar days, so a missing day gives a NULL lag instead of a shifted one. The singular test `dq_assert_ml_features_point_in_time` recomputes the lags and the target from `fct_power_generation_daily` and fails on any mismatch.
-
-Notes for modeling:
-
-- Train on `is_training_row` (complete day D and complete target day).
-- Split train / test **by date**, never at random: rolling features would leak across a random split.
-- `is_forecast` entities (Pequenas Usinas Tipo III) carry ONS forecasts, not measurements: consider excluding them.
-- `val_authorized_power_mw` and the capacity factors use the **current** authorized power, not the historical one.
-- The export directory is the dbt var `ml_export_dir` (default `data/ml`, committed with a `.gitkeep`; Parquet files are gitignored). `--vars '{ml_export_dir: none}'` skips the export.
-
----
-
 ## Data Quality
 
 Source values are **preserved and flagged**, never silently removed.
@@ -318,7 +310,6 @@ Errors (block the build):
 - Dimension versions do not overlap; exactly one current version per entity.
 - Every non-empty `val_geracao` is numeric.
 - ONS id / CEG pair unique per hour; accepted values for ANEEL status and operational modality.
-- `fct_power_generation_current` contains only the latest global hour.
 
 Warnings (source deviations from the dictionary, kept and monitored):
 
@@ -339,7 +330,7 @@ Monitoring views in the `data_quality` schema (tag `data_quality`): reconciliati
 ons_data/
 ├── .github/workflows/    # CI/CD (lint, dbt build on sample data, docs to GitHub Pages)
 ├── ci/                   # CI dbt profile and raw-data sample (fixtures)
-├── data/                 # local DuckDB database (not committed); ml/ holds the Parquet exports
+├── data/                 # local DuckDB database (not committed)
 ├── ingestion/            # Python ingestion (ONS S3 incremental loads; optional ANEEL/EPE locations)
 ├── pipeline/             # pipeline runner (python -m pipeline) and run log
 ├── macros/               # entity_key, clean_id, optional_source, generate_schema_name, dbt_run_log
@@ -349,7 +340,6 @@ ons_data/
 │   ├── intermediate/
 │   ├── marts/
 │   ├── reporting/        # wide, pre-joined tables for BI and operations (rpt_*)
-│   ├── ml/               # feature tables for data science (ml_*), exported to Parquet
 │   ├── semantic/         # semantic models and metrics (MetricFlow)
 │   ├── monitoring/       # pipeline run history (mon_pipeline_runs, mon_pipeline_issues)
 │   └── data_quality/
@@ -381,7 +371,6 @@ ons_data/
 - CI/CD: lint and full dbt build on sample data for every change; dbt docs published to GitHub Pages.
 - Pipeline runner with a run log: every ingestion step and dbt node recorded, with monitoring views showing where a run broke.
 - Semantic layer (MetricFlow metrics over the star schema) and reporting tables for BI and operations (daily, current, plant locations).
-- Point-in-time ML feature table for next-day generation forecasting, exported to Parquet.
 
 ### Backlog
 
@@ -389,7 +378,6 @@ ons_data/
 - Add Airflow orchestration.
 - Alerting on failed runs (e.g. email or Slack from mon_pipeline_runs).
 - Build Tableau dashboards on the `reporting` tables (and declare them as dbt exposures).
-- More ML feature sets (hourly profiles, subsystem-level totals) and a baseline forecasting notebook.
 - Add Docker support.
 
 ## Project Goal

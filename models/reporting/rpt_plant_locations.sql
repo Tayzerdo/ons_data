@@ -15,7 +15,7 @@
 with entities as (
 
     select *
-    from {{ ref('dim_power_generation_information') }}
+    from {{ ref('dim_generation_entity') }}
     where is_current
 
 ),
@@ -26,7 +26,7 @@ history as (
         cod_generation_entity_key,
         min(dtm_valid_from) as dtm_first_generation,
         max(dtm_last_generation) as dtm_last_generation
-    from {{ ref('dim_power_generation_information') }}
+    from {{ ref('dim_generation_entity') }}
     group by cod_generation_entity_key
 
 ),
@@ -60,6 +60,7 @@ select
     entities.dsc_subsystem_name,
     entities.id_state,
     entities.dsc_state_name,
+    entities.is_last_hour_reported,
 
     -- Production plant
     entities.cod_plant_entity_key,

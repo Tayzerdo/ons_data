@@ -23,8 +23,8 @@ import duckdb
 DB_PATH = os.environ.get("ONS_DB_PATH", "data/ons_data.duckdb")
 OUT_DIR = Path(__file__).parent / "fixtures"
 ENTITIES_PER_MODALITY = 3
-VERSION_CHANGE_ENTITY = "rrutpl"  # id_ons with a version change on 2026-10-01
-VERSION_CHANGE_AT = "2026-10-01 00:00:00"
+VERSION_CHANGE_ENTITY = "msuama"  # id_ons with a real attribute change (not a rename)
+VERSION_CHANGE_AT = "2025-10-01 00:00:00"
 SOURCE_DUPLICATE_ENTITY = "rjussc"  # exact duplicate rows in the Nov/Dec 2026 files
 
 RAW_TABLES = ["generation", "modalidade_usina", "epe_power_plants"]
