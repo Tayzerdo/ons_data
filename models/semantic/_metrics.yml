@@ -1,38 +1,50 @@
 # Metrics of the semantic layer. Each can be grouped by metric_time (hour,
 # day, week, month, quarter, year) and by any dimension reachable from the
-# generation semantic model, e.g. generation_entity_version__fuel_type or
-# generation_entity_version__production_plant__aneel_status.
+# generation semantic model, e.g. generation_entity__fuel_type or
+# generation_entity__production_plant__aneel_status.
 
 metrics:
   - name: total_generation_mwh
     label: Total generation (MWh)
-    description: >
-      Energy generated in MWh. Includes the generation forecasts published for
-      small plants (Pequenas Usinas Tipo III); use measured_generation_mwh to
-      exclude them.
+    description: Energy generated in MWh, as published by ONS.
     type: simple
     type_params:
       measure: generation_mwh
-
-  - name: measured_generation_mwh
-    label: Measured generation (MWh)
-    description: Energy generated in MWh, excluding entities whose values are forecasts.
-    type: simple
-    type_params:
-      measure: generation_mwh
-    filter: |
-      coalesce({{ Dimension('generation_entity_version__is_forecast') }}, false) = false
 
   - name: average_generation_mw
     label: Average generation (MW)
     description: >
       Average power over the period for the selected slice: total MWh divided
-      by the number of hours with data. For the whole system by month, this is
-      the average MW the system generated in that month.
+      by the hours with a value, zero hours included. For the whole system by
+      month, this is the average MW the system generated in that month.
     type: ratio
     type_params:
       numerator: total_generation_mwh
-      denominator: generation_hours
+      denominator: hours_with_value
+
+  - name: average_generation_mw_when_generating
+    label: Average generation while generating (MW)
+    description: >
+      Average output while producing: total MWh divided by the hours with
+      generation above zero. Differs from average_generation_mw for entities that
+      stop (solar at night, dispatched thermal plants); for large groups almost
+      every hour has generation, so both are close.
+    type: ratio
+    type_params:
+      numerator: total_generation_mwh
+      denominator: hours_generating
+
+  - name: capacity_factor
+    label: Capacity factor
+    description: >
+      Generation / (authorized power x hours with a value), 0 to 1, for matched
+      individual plants only (aggregated entities have no authorized power).
+      Same definition as val_capacity_factor in rpt_generation_daily. Uses the
+      current authorized power (plant attributes are type 1).
+    type: ratio
+    type_params:
+      numerator: plant_generation_mwh
+      denominator: capacity_mwh
 
   - name: reporting_entities
     label: Reporting entities
@@ -50,12 +62,33 @@ metrics:
       denominator: generation_records
 
   # Base counts, used by the ratio metrics above and usable on their own.
-  - name: generation_hours
-    label: Hours with data
-    description: Distinct hours with at least one hourly record.
+  - name: hours_with_value
+    label: Hours with a value
+    description: Distinct hours with at least one generation value (zero included).
     type: simple
     type_params:
-      measure: generation_hours
+      measure: hours_with_value
+
+  - name: hours_generating
+    label: Hours generating
+    description: Distinct hours with generation above zero.
+    type: simple
+    type_params:
+      measure: hours_generating
+
+  - name: plant_generation_mwh
+    label: Plant generation (MWh)
+    description: Generation of matched individual plants with a known authorized power.
+    type: simple
+    type_params:
+      measure: plant_generation_mwh
+
+  - name: capacity_mwh
+    label: Available capacity (MWh)
+    description: Authorized power x hours with a value, matched individual plants.
+    type: simple
+    type_params:
+      measure: capacity_mwh
 
   - name: generation_records
     label: Hourly records

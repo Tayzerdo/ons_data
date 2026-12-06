@@ -3,7 +3,8 @@ name: CI
 # CI: on every pull request and push to main, lint the Python code, build
 #     every dbt model, snapshot and test against a small sample of the raw data
 #     (ci/fixtures, regenerated with ci/make_fixtures.py) and validate the
-#     semantic layer against the built models.
+#     semantic layer against the built models, and check that metric values
+#     match the marts (ci/check_metrics.py).
 # CD: on push to main, publish the dbt documentation site to GitHub Pages.
 
 on:
@@ -53,6 +54,8 @@ jobs:
         run: dbt build
       - name: Validate the semantic layer (MetricFlow)
         run: mf validate-configs
+      - name: Check metric values against the marts
+        run: python ci/check_metrics.py
       - name: Generate documentation
         run: dbt docs generate
       - name: Collect documentation site
