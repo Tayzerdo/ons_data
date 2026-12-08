@@ -78,7 +78,7 @@ dbt build                                       # seeds, snapshot, models and te
 
 ---
 
-## Run Log and Monitoring
+## Run Log, Monitoring and Alerting
 
 Every run is recorded, so when something breaks you can see which step or dbt node failed, when, and why, also after the terminal is closed.
 
@@ -88,6 +88,8 @@ Every run is recorded, so when something breaks you can see which step or dbt no
 | `ops.dbt_results` | one row per dbt model, test, seed and snapshot: status, failures, message | dbt `on-run-end` hook ([macros/dbt_run_log.sql](macros/dbt_run_log.sql)) |
 | `monitoring.mon_pipeline_runs` | one row per run: status, failed step, failed dbt nodes, counts | dbt view |
 | `monitoring.mon_pipeline_issues` | every failed, skipped or warning step / dbt node, with its message | dbt view |
+| `monitoring.mon_alerts` | one row per alert: the alert rules, evaluated over the run log | dbt view |
+| `logs/alerts.jsonl` | every alert sent, one JSON object per line | alert check ([pipeline/alerts.py](pipeline/alerts.py)) |
 | `logs/pipeline.log` | ingestion log lines, prefixed with the run id | Python logging (rotating file) |
 | `logs/dbt.log` | dbt's own log | dbt |
 
@@ -103,6 +105,24 @@ limit 10;
 select dsc_name, dsc_status, dsc_message
 from monitoring.mon_pipeline_issues
 where is_blocking and cod_run_id = '<run id>';
+```
+
+### Alerting
+
+At the end of every `python -m pipeline` run, [pipeline/alerts.py](pipeline/alerts.py) reads the alerts of that run from `monitoring.mon_alerts` and sends each one to the pipeline log (ERROR for critical, WARNING for warning) and to `logs/alerts.jsonl`; the run summary lists them too. The rules live in dbt, so they are documented and tested like any other model:
+
+| Rule | Severity | Fires when |
+| ---- | -------- | ---------- |
+| `run_failed` | critical | a pipeline step or dbt node failed |
+| `previous_run_unfinished` | critical | the run before this one never finished (killed or interrupted), so it could not alert itself |
+| `new_dbt_warning` | warning | a dbt test warns that did not warn in the previous dbt run, or warns with more rows; known, unchanged warnings do not alert every run |
+| `stale_data` | warning | the latest generation hour is older than `alert_stale_data_hours` (dbt var, default 72) |
+
+If the alerts cannot be read, an `alert_check_failed` alert is sent instead, so a broken check is not silent. Alerts go to the log and a file only; another channel (Slack, email) is one more function in `NOTIFIERS`.
+
+```bash
+python -m pipeline.alerts             # check the latest run again (exit code 1 on critical alerts)
+python -m pipeline.alerts <run id>    # check a given run
 ```
 
 ---
@@ -344,7 +364,7 @@ ons_data/
 ├── ci/                   # CI dbt profile and raw-data sample (fixtures)
 ├── data/                 # local DuckDB database (not committed)
 ├── ingestion/            # Python ingestion (ONS S3 incremental loads; optional ANEEL/EPE locations)
-├── pipeline/             # pipeline runner (python -m pipeline) and run log
+├── pipeline/             # pipeline runner (python -m pipeline), run log and alerts
 ├── macros/               # entity_key, clean_id, optional_source, generate_schema_name, dbt_run_log
 ├── models/
 │   ├── docs/             # doc blocks: overview page and shared column definitions
@@ -353,7 +373,7 @@ ons_data/
 │   ├── marts/
 │   ├── reporting/        # wide, pre-joined tables for BI and operations (rpt_*)
 │   ├── semantic/         # semantic models and metrics (MetricFlow)
-│   ├── monitoring/       # pipeline run history (mon_pipeline_runs, mon_pipeline_issues)
+│   ├── monitoring/       # pipeline run history and alert rules (mon_pipeline_runs, mon_pipeline_issues, mon_alerts)
 │   └── data_quality/
 ├── seeds/                # aneel_status, ons_operational_modalities
 ├── snapshots/            # snp_modalidade_usina
@@ -383,12 +403,15 @@ ons_data/
 - CI/CD: lint and full dbt build on sample data for every change; dbt docs published to GitHub Pages.
 - Pipeline runner with a run log: every ingestion step and dbt node recorded, with monitoring views showing where a run broke.
 - Semantic layer (MetricFlow metrics over the star schema) and reporting tables for BI and operations (daily, current, plant locations).
+- Data model review: entity-level SCD2 attributes, one "current" definition, daily calendar, documented design decisions.
+- Semantic layer review: capacity factor, saved queries, and a CI check that metric values match the marts.
+- Alerting on failed or unfinished runs, new dbt warnings and stale data (log and `logs/alerts.jsonl`).
 
 ### Backlog
 
 - Investigate operational-stage classification and its effect on generation measurements.
 - Add Airflow orchestration.
-- Alerting on failed runs (e.g. email or Slack from mon_pipeline_runs).
+- Send alerts to an external channel (Slack or email) in addition to the log and file.
 - Build Tableau dashboards on the `reporting` tables (and declare them as dbt exposures).
 - Add Docker support.
 

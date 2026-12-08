@@ -84,3 +84,37 @@ models:
         description: Error message, warning or skip reason.
       - name: is_blocking
         description: True when the problem failed or stopped the run (not just a warning or skip).
+
+  - name: mon_alerts
+    description: >
+      One row per alert, newest run first: the alert rules of the pipeline,
+      evaluated live over the run log. pipeline/alerts.py sends the alerts of
+      each finished `python -m pipeline` run to logs/pipeline.log and
+      logs/alerts.jsonl. Rules: run_failed and previous_run_unfinished
+      (critical); new_dbt_warning (a test warning that is new or grew since the
+      previous dbt run) and stale_data (latest generation hour older than
+      var('alert_stale_data_hours'), attached to the latest run) (warning).
+    columns:
+      - name: cod_run_id
+        description: Run the alert belongs to (see mon_pipeline_runs).
+        data_tests:
+          - not_null
+      - name: dtm_run_started
+        description: Start of that run.
+      - name: dsc_alert_rule
+        description: Rule that raised the alert.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['run_failed', 'previous_run_unfinished', 'new_dbt_warning', 'stale_data']
+      - name: dsc_severity
+        description: critical (the run broke or did not finish) or warning (data or test needs attention).
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['critical', 'warning']
+      - name: dsc_alert_subject
+        description: What the alert is about (step, dbt node, previous run id or 'generation').
+      - name: dsc_alert_message
+        description: Human-readable alert text.

@@ -11,6 +11,10 @@ ops.pipeline_runs and every dbt node in ops.dbt_results (see
 pipeline/run_log.py); monitoring.mon_pipeline_runs summarizes each run and
 names the step or dbt node where it broke. Logs: logs/pipeline.log (ingestion)
 and logs/dbt.log.
+
+At the end of every run the alert rules (monitoring.mon_alerts) are checked
+and any alert is sent to logs/pipeline.log and logs/alerts.jsonl (see
+pipeline/alerts.py).
 """
 
 import argparse
@@ -23,6 +27,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 
 from ingestion.db import PROJECT_ROOT, get_connection
+from pipeline.alerts import check_run
 from pipeline.run_log import OPS_SCHEMA, RUN_ID_ENV, TABLE, new_run_id, track_step
 
 logger = logging.getLogger("pipeline")
@@ -130,6 +135,15 @@ def print_summary(run_id: str) -> None:
         print(f"  {step:<20} {status:<12} {seconds or 0:>8}s  {rows_text:<16} {message or ''}")
 
 
+def print_alerts(alerts: list[dict[str, str]]) -> None:
+    if not alerts:
+        print("  no alerts")
+        return
+    print(f"\n{len(alerts)} alert(s), also in logs/alerts.jsonl:")
+    for alert in alerts:
+        print(f"  {alert['severity'].upper():<9} {alert['rule']:<24} {alert['message']}")
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument(
@@ -172,7 +186,9 @@ def main() -> int:
         logger.error("Run %s interrupted", run_id)
         exit_code = 130
 
+    alerts = check_run(run_id)
     print_summary(run_id)
+    print_alerts(alerts)
     return exit_code
 
 

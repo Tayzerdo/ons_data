@@ -62,3 +62,8 @@ seeds:
 snapshots:
   ons_data:
     +schema: snapshots
+
+vars:
+  # Alert (monitoring.mon_alerts) when the latest generation hour is older than this.
+  # ONS usually publishes with a lag of one to two days.
+  alert_stale_data_hours: 72
