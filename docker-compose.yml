@@ -1,0 +1,38 @@
+# docker compose build                                    # build the image
+# docker compose run --rm pipeline                        # whole pipeline
+# docker compose run --rm pipeline python -m pipeline --skip-locations
+# docker compose run --rm pipeline dbt build -s reporting
+# docker compose run --rm pipeline python -m pipeline.alerts
+# docker compose run --rm pipeline python dashboards/export_for_tableau.py
+# docker compose up docs                                  # dbt docs on http://localhost:8080
+#
+# data/ (DuckDB), logs/ and dashboards/data/ (Tableau CSVs) are bind mounts:
+# the same files as a local run, so local tools and Tableau keep working.
+# DuckDB allows one writing process: do not run the pipeline in the container
+# and locally (or with a live Tableau connection) at the same time.
+# DuckDB spills to the named volume duckdb_tmp (a plain disk in the Docker VM):
+# faster than the bind-mounted data/ on macOS, and its temporary files are
+# not reliable on the container's overlay filesystem.
+
+x-project: &project
+  build: .
+  image: ons_data:latest
+  volumes:
+    - ./data:/app/data
+    - ./logs:/app/logs
+    - ./dashboards/data:/app/dashboards/data
+    - duckdb_tmp:/tmp/duckdb
+
+services:
+  pipeline:
+    <<: *project
+
+  docs:
+    <<: *project
+    command: >
+      sh -c "dbt docs generate && dbt docs serve --host 0.0.0.0 --port 8080 --no-browser"
+    ports:
+      - "8080:8080"
+
+volumes:
+  duckdb_tmp:

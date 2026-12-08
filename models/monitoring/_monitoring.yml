@@ -92,7 +92,8 @@ models:
       each finished `python -m pipeline` run to logs/pipeline.log and
       logs/alerts.jsonl. Rules: run_failed and previous_run_unfinished
       (critical); new_dbt_warning (a test warning that is new, or whose failing
-      rows grew by more than var('alert_warning_growth_pct') since the previous dbt run) and stale_data (latest generation hour older than
+      rows grew by more than var('alert_warning_growth_pct') since the last time the
+      test actually ran; skipped executions are ignored) and stale_data (latest generation hour older than
       var('alert_stale_data_hours'), attached to the latest run) (warning).
     columns:
       - name: cod_run_id
