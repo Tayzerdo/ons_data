@@ -8,8 +8,9 @@
     - previous_run_unfinished (critical): the run before this one never
       finished (e.g. the process was killed), so it could not alert itself.
     - new_dbt_warning (warning): a dbt test warns that did not warn in the
-      previous run with dbt results, or warns with more failing rows. Known,
-      unchanged warnings do not alert on every run.
+      previous run with dbt results, or its failing rows grew by more than
+      var('alert_warning_growth_pct') percent. Known warnings that grow with
+      the data (e.g. missing values in each new load) do not alert every run.
     - stale_data (warning): the latest generation hour is older than
       var('alert_stale_data_hours') (Brasília local time, like the source).
       Attached to the latest run.
@@ -107,6 +108,7 @@ new_warnings as (
         and current_warnings.dsc_node_name = previous_warnings.dsc_node_name
     where previous_warnings.dsc_node_name is null
         or current_warnings.num_failures > previous_warnings.num_failures
+            * (1 + {{ var('alert_warning_growth_pct') }} / 100.0)
 
 ),
 

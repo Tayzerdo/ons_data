@@ -98,6 +98,59 @@ models:
       - name: num_hours_negative
         description: "Hours with a negative value. {{ doc('col_is_val_power_generation_negative') }}"
 
+  - name: rpt_generation_mix_daily
+    description: >
+      Daily generation mix for dashboards. Grain: one day x fuel type x plant
+      type x subsystem x state x entity category (rpt_generation_daily summed
+      over generation entities). All measures are additive: compute ratios in
+      the BI tool from the sums, e.g. capacity factor =
+      SUM(val_plant_generation_mwh) / SUM(val_capacity_mwh).
+    columns:
+      - name: dte_date
+        description: Day (Brasília local time).
+        data_tests:
+          - not_null
+      - name: dte_week
+        description: Monday of the ISO week.
+      - name: dte_month
+        description: First day of the month.
+      - name: num_year
+        description: Calendar year.
+      - name: num_month
+        description: Calendar month (1–12).
+      - name: num_week
+        description: ISO week number.
+      - name: is_weekend
+        description: True on Saturday and Sunday.
+      - name: dsc_fuel_type
+        description: "{{ doc('col_dsc_fuel_type') }}"
+      - name: dsc_plant_type
+        description: "{{ doc('col_dsc_plant_type') }}"
+      - name: dsc_subsystem_name
+        description: "{{ doc('col_dsc_subsystem_name') }}"
+      - name: dsc_state_name
+        description: "{{ doc('col_dsc_state_name') }}"
+      - name: dsc_entity_category
+        description: "{{ doc('col_dsc_entity_category') }}"
+      - name: val_generation_mwh
+        description: Energy generated (MWh).
+      - name: val_plant_generation_mwh
+        description: >
+          Energy generated (MWh) by matched individual plants with a known
+          authorized power: numerator of the capacity factor.
+      - name: val_capacity_mwh
+        description: >
+          Authorized power x hours with a value (MWh) of the same plants:
+          denominator of the capacity factor.
+      - name: num_generation_entities
+        description: Generation entities that reported on the day.
+        data_tests:
+          - not_null
+      - name: num_hours_reported
+        description: Entity-hours reported (one per entity and hour).
+      - name: num_hours_missing
+        description: Entity-hours without a generation value.
+
   - name: rpt_plant_locations
     description: >
       Location dimension for maps, one row per generation entity (current

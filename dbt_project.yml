@@ -67,3 +67,7 @@ vars:
   # Alert (monitoring.mon_alerts) when the latest generation hour is older than this.
   # ONS usually publishes with a lag of one to two days.
   alert_stale_data_hours: 72
+  # Alert when an existing dbt test warning grows by more than this percentage of
+  # failing rows since the previous run (new warnings always alert). Counts such
+  # as missing values grow with every load; their share stays about the same.
+  alert_warning_growth_pct: 10

@@ -19,3 +19,6 @@ venv/
 .env
 /profiles.yml
 .user.yml
+
+# Tableau file exports (dashboards/export_for_tableau.py)
+dashboards/data/

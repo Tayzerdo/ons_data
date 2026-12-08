@@ -17,7 +17,7 @@ The goal is to transform raw public data into reliable analytical datasets using
 - **dbt** — data transformation, modeling, and testing
 - **MetricFlow** — semantic layer (dbt Semantic Layer metrics)
 - **Airflow** — orchestration (planned)
-- **Tableau** — visualization (planned)
+- **Tableau** — dashboards, declared as dbt exposures ([dashboards/](dashboards/README.md))
 
 ---
 
@@ -115,7 +115,7 @@ At the end of every `python -m pipeline` run, [pipeline/alerts.py](pipeline/aler
 | ---- | -------- | ---------- |
 | `run_failed` | critical | a pipeline step or dbt node failed |
 | `previous_run_unfinished` | critical | the run before this one never finished (killed or interrupted), so it could not alert itself |
-| `new_dbt_warning` | warning | a dbt test warns that did not warn in the previous dbt run, or warns with more rows; known, unchanged warnings do not alert every run |
+| `new_dbt_warning` | warning | a dbt test warns that did not warn in the previous dbt run, or its failing rows grew by more than `alert_warning_growth_pct` (dbt var, default 10%); warnings that grow with the data, such as missing values in each new load, do not alert every run |
 | `stale_data` | warning | the latest generation hour is older than `alert_stale_data_hours` (dbt var, default 72) |
 
 If the alerts cannot be read, an `alert_check_failed` alert is sent instead, so a broken check is not silent. Alerts go to the log and a file only; another channel (Slack, email) is one more function in `NOTIFIERS`.
@@ -261,7 +261,7 @@ Two ways to use the data without knowing how the tables join:
 
 | Need | Use | Where |
 | ---- | --- | ----- |
-| Dashboards (Tableau): drag fields, no joins | `rpt_*` tables | `reporting` schema ([models/reporting/](models/reporting/)) |
+| Dashboards (Tableau): drag fields, no joins | `rpt_*` tables | `reporting` schema ([models/reporting/](models/reporting/)); connection guide, specs and exposures in [dashboards/](dashboards/README.md) |
 | Metric questions: "generation by fuel type and month" | semantic layer (MetricFlow) | [models/semantic/](models/semantic/) |
 
 ### Reporting tables (`reporting` schema)
@@ -271,12 +271,14 @@ Wide tables with every attribute pre-joined (plant name and type, fuel, operatio
 | Table | Grain | For |
 | ----- | ----- | --- |
 | `rpt_generation_daily` | generation entity × day (~3.6M rows instead of 88M hourly) | trends: daily MWh, average and peak MW, capacity factor, hours reported / missing; date, ISO week (`dte_week`, `num_week`), month and year columns |
+| `rpt_generation_mix_daily` | day × fuel type × plant type × subsystem × state × entity category (~1M rows) | dashboards: the daily generation mix with additive measures only (MWh, capacity factor numerator and denominator, entities, hours reported / missing), small enough to export to a file |
 | `rpt_generation_current` | generation entity that reported in the last 7 days | operations: MW and load factor at each entity's last reported hour, whether that is the latest published hour (`is_last_hour_reported`), how many hours it lags (`num_hours_behind`) and whether it is producing (`is_generating`) |
 | `rpt_plant_locations` | generation entity (current version) | maps: coordinates of individual plants (ANEEL SIGA / EPE WebMap); others, including aggregated groups, placed by state (`dsc_location_precision`) |
 
 Notes:
 
-- `rpt_generation_daily` takes attributes from the dimension version valid at the last reported hour of the day; `dq_assert_rpt_generation_daily_matches_fact` checks that daily totals match the hourly fact for every year.
+- `rpt_generation_daily` takes attributes from the dimension version valid at the last reported hour of the day; `dq_assert_rpt_generation_daily_matches_fact` checks that daily totals match the hourly fact for every year, and `dq_assert_rpt_generation_mix_daily_matches_daily` checks the mix against the daily table.
+- Compute ratios in the BI tool from sums, e.g. capacity factor = `SUM(val_plant_generation_mwh) / SUM(val_capacity_mwh)` on `rpt_generation_mix_daily`, never as an average of row-level ratios.
 - ONS publishes the latest day in parts (e.g. 243 of 692 entities first). `rpt_generation_current` keeps entities that have not reported the latest hour yet, flagged with `is_last_hour_reported = false` and `num_hours_behind`, instead of dropping them. Active, producing entities: `is_last_hour_reported and is_generating`. "Latest" is the latest hour published by ONS, not the wall clock.
 - Plant attributes (ANEEL status, authorized power) are current values.
 - `rpt_plant_locations` is part of the optional location chain (`--exclude tag:plant_location` skips it).
@@ -365,6 +367,7 @@ ons_data/
 ├── data/                 # local DuckDB database (not committed)
 ├── ingestion/            # Python ingestion (ONS S3 incremental loads; optional ANEEL/EPE locations)
 ├── pipeline/             # pipeline runner (python -m pipeline), run log and alerts
+├── dashboards/           # Tableau guide and dashboard specs, CSV export for Tableau
 ├── macros/               # entity_key, clean_id, optional_source, generate_schema_name, dbt_run_log
 ├── models/
 │   ├── docs/             # doc blocks: overview page and shared column definitions
@@ -406,13 +409,14 @@ ons_data/
 - Data model review: entity-level SCD2 attributes, one "current" definition, daily calendar, documented design decisions.
 - Semantic layer review: capacity factor, saved queries, and a CI check that metric values match the marts.
 - Alerting on failed or unfinished runs, new dbt warnings and stale data (log and `logs/alerts.jsonl`).
+- Dashboards declared as dbt exposures, with Tableau connection paths (JDBC or CSV export) and a spec per dashboard.
 
 ### Backlog
 
 - Investigate operational-stage classification and its effect on generation measurements.
 - Add Airflow orchestration.
 - Send alerts to an external channel (Slack or email) in addition to the log and file.
-- Build Tableau dashboards on the `reporting` tables (and declare them as dbt exposures).
+- Build the four Tableau workbooks from the specs in [dashboards/README.md](dashboards/README.md), and add their URLs to the exposures.
 - Add Docker support.
 
 ## Project Goal
