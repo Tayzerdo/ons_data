@@ -1,0 +1,46 @@
+# Saved queries: the standard stakeholder questions, defined once.
+# Run one locally with: mf query --saved-query <name>
+# They are validated in CI with the rest of the semantic layer, and
+# ci/check_metrics.py checks the metric values against the marts.
+
+saved_queries:
+  - name: daily_generation_by_subsystem
+    label: Daily generation by subsystem
+    description: >
+      Energy and average power per day and electrical subsystem (Norte,
+      Nordeste, Sudeste/Centro-Oeste, Sul). The daily operations overview.
+    query_params:
+      metrics:
+        - total_generation_mwh
+        - average_generation_mw
+      group_by:
+        - TimeDimension('metric_time', 'day')
+        - Dimension('generation_entity__subsystem_name')
+
+  - name: monthly_generation_by_fuel_type
+    label: Monthly generation by fuel type
+    description: >
+      Energy, average power and capacity factor per month and fuel type: the
+      generation mix. Capacity factor covers matched individual plants only.
+    query_params:
+      metrics:
+        - total_generation_mwh
+        - average_generation_mw
+        - capacity_factor
+      group_by:
+        - TimeDimension('metric_time', 'month')
+        - Dimension('generation_entity__fuel_type')
+
+  - name: daily_data_completeness
+    label: Daily data completeness
+    description: >
+      Hourly records, records without a value and reporting entities per day:
+      whether ONS has published the whole day yet.
+    query_params:
+      metrics:
+        - generation_records
+        - missing_value_records
+        - missing_value_share
+        - reporting_entities
+      group_by:
+        - TimeDimension('metric_time', 'day')

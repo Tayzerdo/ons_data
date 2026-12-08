@@ -44,6 +44,11 @@ models:
         description: "{{ doc('col_is_val_power_generation_missing') }}"
       - name: is_val_power_generation_negative
         description: "{{ doc('col_is_val_power_generation_negative') }}"
+      - name: val_authorized_power_mw
+        description: >
+          Current authorized power (MW, maximum across the plant's records) of the
+          matched production plant: the capacity used by the capacity_factor metric.
+          NULL for aggregated entities and unmatched plants.
 
   - name: fct_power_generation_daily
     description: >
