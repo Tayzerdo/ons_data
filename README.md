@@ -112,7 +112,7 @@ where is_blocking and cod_run_id = '<run id>';
 GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on every pull request and push to `main`:
 
 1. **Lint**: `ruff check` and `ruff format --check` on the Python code.
-2. **dbt build on sample data**: `ci/load_fixtures.py` loads a small sample of the raw tables (`ci/fixtures/`, a few hundred generation rows covering every entity category, plant match path, an SCD2 version change and an ONS duplicate row) into a fresh DuckDB, then `dbt build` runs every seed, snapshot, model and test, and `mf validate-configs` validates the semantic layer.
+2. **dbt build on sample data**: `ci/load_fixtures.py` loads a small sample of the raw tables (`ci/fixtures/`, a few hundred generation rows covering every entity category, plant match path, an SCD2 version change and an ONS duplicate row) into a fresh DuckDB, then `dbt build` runs every seed, snapshot, model and test, `mf validate-configs` validates the semantic layer, and `ci/check_metrics.py` checks that metric values match the marts.
 3. **Publish docs** (push to `main` only): the dbt documentation site is deployed to GitHub Pages.
 
 Run the same checks locally:
@@ -267,34 +267,46 @@ Semantic models declare how the marts join and what can be aggregated; MetricFlo
 
 ```text
 generation (fct_power_generation)
-   --generation_entity_version-->  generation_entity_versions (dim_generation_entity)
-                                      --production_plant-->  production_plants (dim_production_plants)
+   --generation_entity-->  generation_entities (dim_generation_entity)
+                              --production_plant-->  production_plants (dim_production_plants)
 ```
+
+The `generation_entity` entity joins on the version key, so `generation_entity__fuel_type` is the fuel type valid at each hour; the entity id is `generation_entity__sk_generation_entity`.
 
 | Metric | Definition |
 | ------ | ---------- |
-| `total_generation_mwh` | energy generated (MWh), including the forecasts published for Pequenas Usinas Tipo III |
-| `measured_generation_mwh` | the same, excluding forecast entities |
-| `average_generation_mw` | total MWh / hours with data: average power of the selected slice |
+| `total_generation_mwh` | energy generated (MWh), as published by ONS |
+| `average_generation_mw` | total MWh / hours with a value (zero included): average power of the selected slice |
+| `average_generation_mw_when_generating` | total MWh / hours above zero: average output while producing (differs for solar and dispatched thermal) |
+| `capacity_factor` | generation / (authorized power x hours with a value), matched individual plants only; same definition as `val_capacity_factor` in `rpt_generation_daily` |
 | `reporting_entities` | distinct generation entities with records |
 | `missing_value_share` | hourly records without a value / all hourly records |
-| `generation_hours`, `generation_records`, `missing_value_records` | base counts |
+| `hours_with_value`, `hours_generating`, `plant_generation_mwh`, `capacity_mwh`, `generation_records`, `missing_value_records` | base metrics of the ratios above |
 
-Every metric can be grouped by `metric_time` (hour to year) and by any dimension of the generation entity (`plant_type`, `fuel_type`, `subsystem`, `state`, `entity_category`, ...) or of the matched plant (`aneel_status`, ...).
+Every metric can be grouped by `metric_time` (hour to year) and by any dimension of the generation entity (`plant_type`, `fuel_type`, `subsystem_name`, `state_name`, `entity_category`, ...) or of the matched plant (`aneel_status`, `has_generation_data`, ...).
+
+Saved queries ([_saved_queries.yml](models/semantic/_saved_queries.yml)) define the standard stakeholder questions once:
+
+| Saved query | Question |
+| ----------- | -------- |
+| `daily_generation_by_subsystem` | energy and average MW per day and subsystem |
+| `monthly_generation_by_fuel_type` | generation mix and capacity factor per month |
+| `daily_data_completeness` | records, missing values and reporting entities per day |
 
 ```bash
 pip install -r requirements-dev.txt     # includes dbt-metricflow
 mf validate-configs
 mf list metrics
+mf query --saved-query monthly_generation_by_fuel_type
 mf query --metrics total_generation_mwh,average_generation_mw \
-         --group-by metric_time__month,generation_entity_version__fuel_type \
+         --group-by metric_time__month,generation_entity__fuel_type \
          --order metric_time__month
-mf query --metrics measured_generation_mwh \
-         --group-by generation_entity_version__production_plant__aneel_status \
+mf query --metrics capacity_factor \
+         --group-by generation_entity__production_plant__aneel_status \
          --explain                       # show the generated SQL
 ```
 
-The definitions are dbt Semantic Layer YAML: locally they are queried with the MetricFlow CLI; serving them to BI tools through the Semantic Layer APIs requires dbt Cloud. CI runs `mf validate-configs` against the sample build.
+The definitions are dbt Semantic Layer YAML: locally they are queried with the MetricFlow CLI; serving them to BI tools through the Semantic Layer APIs requires dbt Cloud. CI runs `mf validate-configs` against the sample build, then [ci/check_metrics.py](ci/check_metrics.py) compares metric values by day with the marts (total MWh, records, missing records and reporting entities with `fct_power_generation_daily`; capacity factor with `rpt_generation_daily`), so metric and table definitions cannot drift apart.
 
 ---
 

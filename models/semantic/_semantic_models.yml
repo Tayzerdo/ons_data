@@ -6,11 +6,16 @@
 # know that the fact joins the SCD2 dimension on the version key.
 #
 # Join paths:
-#   generation --(generation_entity_version)--> generation_entity_versions
-#              --(production_plant)-----------> production_plants
+#   generation --(generation_entity)--> generation_entities
+#              --(production_plant)--> production_plants
+#
+# The generation_entity entity joins on the SCD2 version key
+# (cod_generation_entity_version_key), so every attribute is the one valid at
+# that hour; users only see generation_entity__<dimension>. The entity id
+# itself is the dimension generation_entity__sk_generation_entity.
 #
 # Query locally with MetricFlow (see README, "Semantic Layer"):
-#   mf query --metrics total_generation_mwh --group-by metric_time__month,generation_entity_version__fuel_type
+#   mf query --metrics total_generation_mwh --group-by metric_time__month,generation_entity__fuel_type
 
 semantic_models:
   - name: generation
@@ -20,7 +25,7 @@ semantic_models:
       agg_time_dimension: generation_hour
     primary_entity: generation_observation
     entities:
-      - name: generation_entity_version
+      - name: generation_entity
         type: foreign
         expr: cod_generation_entity_version_key
     dimensions:
@@ -45,30 +50,44 @@ semantic_models:
         description: Hourly records without a generation value.
         agg: sum
         expr: case when is_val_power_generation_missing then 1 else 0 end
-      - name: generation_hours
-        description: Distinct hours with at least one record.
+      - name: hours_with_value
+        description: Distinct hours with at least one generation value (zero included).
         agg: count_distinct
-        expr: dtm_power_generation
+        expr: case when val_power_generation is not null then dtm_power_generation end
+      - name: hours_generating
+        description: Distinct hours with generation above zero.
+        agg: count_distinct
+        expr: case when val_power_generation > 0 then dtm_power_generation end
+      - name: plant_generation_mwh
+        description: Generation (MWh) of entities with a known authorized power (matched individual plants).
+        agg: sum
+        expr: case when val_authorized_power_mw > 0 then val_power_generation end
+      - name: capacity_mwh
+        description: >
+          Authorized power x hours with a value (MWh) of matched individual
+          plants: the maximum energy they could have generated.
+        agg: sum
+        expr: case when val_authorized_power_mw > 0 and val_power_generation is not null then val_authorized_power_mw end
       - name: reporting_entities
         description: Distinct generation entities with at least one record.
         agg: count_distinct
         expr: cod_generation_entity_key
 
-  - name: generation_entity_versions
+  - name: generation_entities
     description: >
       Generation entity versions (dim_generation_entity, SCD2).
       The fact points to the version valid at each hour, so attributes are
       historically correct.
     model: ref('dim_generation_entity')
     entities:
-      - name: generation_entity_version
+      - name: generation_entity
         type: primary
         expr: cod_generation_entity_version_key
       - name: production_plant
         type: foreign
         expr: cod_plant_entity_key
     dimensions:
-      - name: generation_entity
+      - name: sk_generation_entity
         type: categorical
         expr: cod_generation_entity_key
       - name: plant_name
@@ -87,8 +106,6 @@ semantic_models:
         type: categorical
         expr: dsc_entity_category
       - name: is_aggregated_entity
-        type: categorical
-      - name: is_forecast
         type: categorical
       - name: subsystem
         type: categorical
