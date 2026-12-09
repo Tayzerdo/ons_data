@@ -4,7 +4,7 @@ name: CI
 #     every dbt model, snapshot and test against a small sample of the raw data
 #     (ci/fixtures, regenerated with ci/make_fixtures.py) and validate the
 #     semantic layer against the built models, and check that metric values
-#     match the marts (ci/check_metrics.py).
+#     match the marts (ci/check_metrics.py); build the Docker image and smoke-test it.
 # CD: on push to main, publish the dbt documentation site to GitHub Pages.
 
 on:
@@ -65,6 +65,18 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the image
+        run: docker build -t ons_data:ci .
+      - name: Smoke test inside the image
+        run: |
+          docker run --rm ons_data:ci python -m pipeline --help
+          docker run --rm ons_data:ci dbt parse
 
   deploy-docs:
     name: Publish dbt docs

@@ -1,0 +1,24 @@
+# dbt profile used inside the Docker image (DBT_PROFILES_DIR=/app/docker).
+# The database path comes from ONS_DB_PATH, the same variable the ingestion
+# scripts use (default in the image: /app/data/ons_data.duckdb, a bind mount).
+#
+# Memory: by default DuckDB takes 80% of the memory it sees, which inside Docker
+# Desktop is the whole VM, leaving no headroom; it then spills to <db>.tmp in the
+# mounted data/ folder, which is slow on macOS. Here it is capped and spills to
+# /tmp/duckdb, the named volume duckdb_tmp in docker-compose.yml (not the
+# container's overlay filesystem). Override with DUCKDB_MEMORY_LIMIT and
+# DUCKDB_TEMP_DIRECTORY. The full build failed with a 4 GB cap ("Corrupt temporary
+# file" while spilling heavily); 6 GB and 2 threads keep spilling moderate in an
+# 8 GB Docker Desktop VM. Threads: DBT_THREADS.
+ons_data:
+  target: docker
+  outputs:
+    docker:
+      type: duckdb
+      path: "{{ env_var('ONS_DB_PATH', '/app/data/ons_data.duckdb') }}"
+      threads: "{{ env_var('DBT_THREADS', '2') | int }}"
+      # config_options are applied once, when the database is opened (DuckDB
+      # cannot switch temp_directory later, so it must not be a per-cursor setting).
+      config_options:
+        memory_limit: "{{ env_var('DUCKDB_MEMORY_LIMIT', '6GB') }}"
+        temp_directory: "{{ env_var('DUCKDB_TEMP_DIRECTORY', '/tmp/duckdb') }}"

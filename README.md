@@ -16,6 +16,7 @@ The goal is to transform raw public data into reliable analytical datasets using
 - **DuckDB** — local data storage
 - **dbt** — data transformation, modeling, and testing
 - **MetricFlow** — semantic layer (dbt Semantic Layer metrics)
+- **Docker** — reproducible image of the whole pipeline ([Dockerfile](Dockerfile), [docker-compose.yml](docker-compose.yml))
 - **Airflow** — orchestration (planned)
 - **Tableau** — dashboards, declared as dbt exposures ([dashboards/](dashboards/README.md))
 
@@ -76,6 +77,24 @@ dbt build                                       # seeds, snapshot, models and te
 
 `extract_generation` options: `--dry-run` (list files that would be loaded) and `--full-refresh` (reload everything). Set `ONS_DB_PATH` to use another database file.
 
+### With Docker
+
+The image contains Python 3.11, the ingestion code, dbt with its packages and the MetricFlow CLI, so nothing else needs to be installed. dbt uses the profile in [docker/profiles.yml](docker/profiles.yml).
+
+```bash
+docker compose build                                         # build the image
+docker compose run --rm pipeline                             # whole pipeline
+docker compose run --rm pipeline python -m pipeline --skip-locations
+docker compose run --rm pipeline dbt build -s reporting      # any dbt command
+docker compose run --rm pipeline python -m pipeline.alerts
+docker compose run --rm pipeline python dashboards/export_for_tableau.py
+docker compose up docs                                       # dbt docs on http://localhost:8080
+```
+
+`data/` (the DuckDB file), `logs/` and `dashboards/data/` (Tableau CSVs) are mounted from the project folder, so a container run and a local run use the same files. DuckDB allows one writing process, so don't run the pipeline in the container and locally at the same time, or while Tableau has a live connection.
+
+The image runs as a non-root user with uid 1000. On Linux, the mounted folders must be writable by that uid; Docker Desktop on macOS and Windows handles this automatically. The full build processes about 88M hourly rows. Inside the container DuckDB is capped at 6 GB (`DUCKDB_MEMORY_LIMIT`) with 2 dbt threads (`DBT_THREADS`), and spills to the named volume `duckdb_tmp` (`DUCKDB_TEMP_DIRECTORY`), so it leaves headroom in a Docker Desktop VM of 8 GB (a full build takes about 7 minutes on a Mac). A 4 GB cap was too tight: DuckDB failed with "Corrupt temporary file" while spilling heavily. Without the cap it would take 80% of the VM and spill to the mounted `data/` folder, which is slow on macOS. On a Mac, a run in the container is slower than a local run, because Docker Desktop runs Linux in a VM; Docker is for reproducibility, CI and deployment, and local runs stay the fastest way to develop.
+
 ---
 
 ## Run Log, Monitoring and Alerting
@@ -115,7 +134,7 @@ At the end of every `python -m pipeline` run, [pipeline/alerts.py](pipeline/aler
 | ---- | -------- | ---------- |
 | `run_failed` | critical | a pipeline step or dbt node failed |
 | `previous_run_unfinished` | critical | the run before this one never finished (killed or interrupted), so it could not alert itself |
-| `new_dbt_warning` | warning | a dbt test warns that did not warn in the previous dbt run, or its failing rows grew by more than `alert_warning_growth_pct` (dbt var, default 10%); warnings that grow with the data, such as missing values in each new load, do not alert every run |
+| `new_dbt_warning` | warning | a dbt test warns that did not warn the last time it actually ran (skipped executions, e.g. after an upstream failure, are ignored), or its failing rows grew by more than `alert_warning_growth_pct` (dbt var, default 10%); warnings that grow with the data, such as missing values in each new load, do not alert every run |
 | `stale_data` | warning | the latest generation hour is older than `alert_stale_data_hours` (dbt var, default 72) |
 
 If the alerts cannot be read, an `alert_check_failed` alert is sent instead, so a broken check is not silent. Alerts go to the log and a file only; another channel (Slack, email) is one more function in `NOTIFIERS`.
@@ -133,7 +152,8 @@ GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on ev
 
 1. **Lint**: `ruff check` and `ruff format --check` on the Python code.
 2. **dbt build on sample data**: `ci/load_fixtures.py` loads a small sample of the raw tables (`ci/fixtures/`, a few hundred generation rows covering every entity category, plant match path, an SCD2 version change and an ONS duplicate row) into a fresh DuckDB, then `dbt build` runs every seed, snapshot, model and test, `mf validate-configs` validates the semantic layer, and `ci/check_metrics.py` checks that metric values match the marts.
-3. **Publish docs** (push to `main` only): the dbt documentation site is deployed to GitHub Pages.
+3. **Docker image**: the image is built and smoke-tested (`python -m pipeline --help`, `dbt parse` inside the container).
+4. **Publish docs** (push to `main` only): the dbt documentation site is deployed to GitHub Pages.
 
 Run the same checks locally:
 
@@ -364,6 +384,7 @@ Monitoring views in the `data_quality` schema (tag `data_quality`): reconciliati
 ons_data/
 ├── .github/workflows/    # CI/CD (lint, dbt build on sample data, docs to GitHub Pages)
 ├── ci/                   # CI dbt profile and raw-data sample (fixtures)
+├── docker/               # dbt profile used inside the Docker image
 ├── data/                 # local DuckDB database (not committed)
 ├── ingestion/            # Python ingestion (ONS S3 incremental loads; optional ANEEL/EPE locations)
 ├── pipeline/             # pipeline runner (python -m pipeline), run log and alerts
@@ -383,6 +404,8 @@ ons_data/
 ├── tests/                # singular data tests
 ├── analyses/
 ├── dbt_project.yml
+├── Dockerfile            # image of the whole pipeline
+├── docker-compose.yml    # pipeline and docs services, data/logs mounted
 ├── profiles.yml.example
 ├── requirements.txt
 └── README.md
@@ -410,6 +433,7 @@ ons_data/
 - Semantic layer review: capacity factor, saved queries, and a CI check that metric values match the marts.
 - Alerting on failed or unfinished runs, new dbt warnings and stale data (log and `logs/alerts.jsonl`).
 - Dashboards declared as dbt exposures, with Tableau connection paths (JDBC or CSV export) and a spec per dashboard.
+- Docker image and Compose services for the pipeline and dbt docs, built and smoke-tested in CI.
 
 ### Backlog
 
@@ -417,7 +441,6 @@ ons_data/
 - Add Airflow orchestration.
 - Send alerts to an external channel (Slack or email) in addition to the log and file.
 - Build the four Tableau workbooks from the specs in [dashboards/README.md](dashboards/README.md), and add their URLs to the exposures.
-- Add Docker support.
 
 ## Project Goal
 

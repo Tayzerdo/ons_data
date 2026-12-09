@@ -7,8 +7,9 @@
     - run_failed (critical): a pipeline step or dbt node failed.
     - previous_run_unfinished (critical): the run before this one never
       finished (e.g. the process was killed), so it could not alert itself.
-    - new_dbt_warning (warning): a dbt test warns that did not warn in the
-      previous run with dbt results, or its failing rows grew by more than
+    - new_dbt_warning (warning): a dbt test warns that did not warn the last
+      time it actually ran (skipped executions, e.g. after an upstream failure,
+      are ignored), or its failing rows grew by more than
       var('alert_warning_growth_pct') percent. Known warnings that grow with
       the data (e.g. missing values in each new load) do not alert every run.
     - stale_data (warning): the latest generation hour is older than
@@ -23,7 +24,6 @@ with runs as (
         dsc_run_status,
         dsc_failed_step,
         dsc_failed_dbt_nodes,
-        num_dbt_nodes,
         lag(cod_run_id) over (order by dtm_run_started) as cod_previous_run_id,
         lag(dsc_run_status) over (order by dtm_run_started) as dsc_previous_run_status,
         row_number() over (order by dtm_run_started desc) as num_run_recency
@@ -31,26 +31,26 @@ with runs as (
 
 ),
 
--- Runs with dbt results, each with the previous one, for warning comparison
-dbt_runs as (
+-- Every executed dbt node, with its previous execution that actually ran
+-- (skipped executions do not count), for warning comparison
+executions as (
 
     select
-        cod_run_id,
-        lag(cod_run_id) over (order by dtm_run_started) as cod_previous_dbt_run_id
-    from runs
-    where num_dbt_nodes > 0
-
-),
-
-warnings as (
-
-    select
-        cod_run_id,
-        dsc_node_name,
-        num_failures,
-        dsc_message
-    from {{ ref('stg_ops_dbt_results') }}
-    where dsc_status = 'warn'
+        results.cod_run_id,
+        results.dsc_node_name,
+        results.dsc_status,
+        results.num_failures,
+        results.dsc_message,
+        lag(results.dsc_status) over node_history as dsc_previous_status,
+        lag(results.num_failures) over node_history as num_previous_failures
+    from {{ ref('stg_ops_dbt_results') }} as results
+    inner join runs
+        on results.cod_run_id = runs.cod_run_id
+    where results.dsc_status in ('pass', 'warn', 'fail', 'error', 'success')
+    window node_history as (
+        partition by results.dsc_node_name
+        order by runs.dtm_run_started, results.dtm_recorded
+    )
 
 ),
 
@@ -88,27 +88,23 @@ unfinished_previous_runs as (
 new_warnings as (
 
     select
-        current_warnings.cod_run_id,
+        cod_run_id,
         'new_dbt_warning' as dsc_alert_rule,
         'warning' as dsc_severity,
-        current_warnings.dsc_node_name as dsc_alert_subject,
+        dsc_node_name as dsc_alert_subject,
         case
-            when previous_warnings.dsc_node_name is null
+            when dsc_previous_status is distinct from 'warn'
                 then 'New dbt warning: '
             else 'dbt warning grew from '
-                || previous_warnings.num_failures || ' to '
-                || current_warnings.num_failures || ' rows: '
-        end || coalesce(current_warnings.dsc_message, current_warnings.dsc_node_name)
-            as dsc_alert_message
-    from warnings as current_warnings
-    inner join dbt_runs
-        on current_warnings.cod_run_id = dbt_runs.cod_run_id
-    left join warnings as previous_warnings
-        on dbt_runs.cod_previous_dbt_run_id = previous_warnings.cod_run_id
-        and current_warnings.dsc_node_name = previous_warnings.dsc_node_name
-    where previous_warnings.dsc_node_name is null
-        or current_warnings.num_failures > previous_warnings.num_failures
-            * (1 + {{ var('alert_warning_growth_pct') }} / 100.0)
+                || num_previous_failures || ' to ' || num_failures || ' rows: '
+        end || coalesce(dsc_message, dsc_node_name) as dsc_alert_message
+    from executions
+    where dsc_status = 'warn'
+        and (
+            dsc_previous_status is distinct from 'warn'
+            or num_failures > num_previous_failures
+                * (1 + {{ var('alert_warning_growth_pct') }} / 100.0)
+        )
 
 ),
 
