@@ -4,7 +4,8 @@ name: CI
 #     every dbt model, snapshot and test against a small sample of the raw data
 #     (ci/fixtures, regenerated with ci/make_fixtures.py) and validate the
 #     semantic layer against the built models, and check that metric values
-#     match the marts (ci/check_metrics.py); build the Docker image and smoke-test it.
+#     match the marts (ci/check_metrics.py); build the Docker image and smoke-test it;
+#     load the Airflow DAG in the Airflow image (ci/check_airflow_dag.py).
 # CD: on push to main, publish the dbt documentation site to GitHub Pages.
 
 on:
@@ -77,6 +78,18 @@ jobs:
         run: |
           docker run --rm ons_data:ci python -m pipeline --help
           docker run --rm ons_data:ci dbt parse
+
+  airflow:
+    name: Airflow DAG
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Load the DAG in the Airflow image
+        run: |
+          docker run --rm \
+            -v "$PWD/airflow/dags:/opt/airflow/dags:ro" -v "$PWD/ci:/ci:ro" \
+            -e AIRFLOW__CORE__LOAD_EXAMPLES=false \
+            apache/airflow:3.4.0 python /ci/check_airflow_dag.py
 
   deploy-docs:
     name: Publish dbt docs

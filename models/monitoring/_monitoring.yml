@@ -16,7 +16,8 @@ models:
     description: >
       One row per pipeline run, newest first: status, where it broke
       (dsc_failed_step, dsc_failed_dbt_nodes) and counts. Error messages are in
-      mon_pipeline_issues.
+      mon_pipeline_issues. A step or dbt node run more than once under the same
+      run id (an Airflow retry) counts by its latest attempt.
     columns:
       - name: cod_run_id
         description: Pipeline run id (PIPELINE_RUN_ID), or the dbt invocation_id for a plain dbt command.
