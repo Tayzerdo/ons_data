@@ -5,6 +5,7 @@ Run the whole pipeline in order under one run id: ingestion, then dbt build.
     python -m pipeline --skip-locations        # without the optional EPE / SIGA loads
     python -m pipeline --from-step dbt_build   # resume from a step after a failure
     python -m pipeline --only extract_modalidade
+    python -m pipeline --only dbt_build --run-id <id> --skip-alerts   # one Airflow task
 
 The run stops at the first failed step. Every step is recorded in
 ops.pipeline_runs and every dbt node in ops.dbt_results (see
@@ -14,7 +15,9 @@ and logs/dbt.log.
 
 At the end of every run the alert rules (monitoring.mon_alerts) are checked
 and any alert is sent to logs/pipeline.log and logs/alerts.jsonl (see
-pipeline/alerts.py).
+pipeline/alerts.py). The Airflow DAG (airflow/dags/ons_pipeline.py) runs
+each step as its own task with a shared --run-id and --skip-alerts, then checks
+the alerts once in a last task (python -m pipeline.alerts <run id>).
 """
 
 import argparse
@@ -154,6 +157,15 @@ def parse_args() -> argparse.Namespace:
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--from-step", choices=STEP_NAMES, help="Start at this step.")
     selection.add_argument("--only", choices=STEP_NAMES, help="Run only this step.")
+    parser.add_argument(
+        "--run-id",
+        help="Record the steps under this run id instead of a new one (e.g. one Airflow DAG run).",
+    )
+    parser.add_argument(
+        "--skip-alerts",
+        action="store_true",
+        help="Do not check the alert rules at the end (the caller checks them once per run).",
+    )
     return parser.parse_args()
 
 
@@ -168,7 +180,7 @@ def main() -> int:
     if args.skip_locations:
         steps = [step for step in steps if not step.location]
 
-    run_id = new_run_id()
+    run_id = args.run_id or new_run_id()
     os.environ[RUN_ID_ENV] = run_id
     logger.info("Run %s: steps %s", run_id, [step.name for step in steps])
 
@@ -186,9 +198,10 @@ def main() -> int:
         logger.error("Run %s interrupted", run_id)
         exit_code = 130
 
-    alerts = check_run(run_id)
+    alerts = [] if args.skip_alerts else check_run(run_id)
     print_summary(run_id)
-    print_alerts(alerts)
+    if not args.skip_alerts:
+        print_alerts(alerts)
     return exit_code
 
 

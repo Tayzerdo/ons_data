@@ -31,9 +31,9 @@ with runs as (
 
 ),
 
--- Every executed dbt node, with its previous execution that actually ran
--- (skipped executions do not count), for warning comparison
-executions as (
+-- Every executed dbt node (skipped executions do not count), one per node and
+-- run: the latest attempt (an Airflow retry runs dbt again under the same run id)
+node_executions as (
 
     select
         results.cod_run_id,
@@ -41,16 +41,27 @@ executions as (
         results.dsc_status,
         results.num_failures,
         results.dsc_message,
-        lag(results.dsc_status) over node_history as dsc_previous_status,
-        lag(results.num_failures) over node_history as num_previous_failures
+        runs.dtm_run_started
     from {{ ref('stg_ops_dbt_results') }} as results
     inner join runs
         on results.cod_run_id = runs.cod_run_id
     where results.dsc_status in ('pass', 'warn', 'fail', 'error', 'success')
-    window node_history as (
-        partition by results.dsc_node_name
-        order by runs.dtm_run_started, results.dtm_recorded
-    )
+    qualify row_number() over (
+        partition by results.cod_run_id, results.dsc_node_name
+        order by results.dtm_recorded desc
+    ) = 1
+
+),
+
+-- Each execution with the previous one that actually ran, for warning comparison
+executions as (
+
+    select
+        *,
+        lag(dsc_status) over node_history as dsc_previous_status,
+        lag(num_failures) over node_history as num_previous_failures
+    from node_executions
+    window node_history as (partition by dsc_node_name order by dtm_run_started)
 
 ),
 

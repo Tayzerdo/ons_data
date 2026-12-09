@@ -17,7 +17,7 @@ The goal is to transform raw public data into reliable analytical datasets using
 - **dbt** — data transformation, modeling, and testing
 - **MetricFlow** — semantic layer (dbt Semantic Layer metrics)
 - **Docker** — reproducible image of the whole pipeline ([Dockerfile](Dockerfile), [docker-compose.yml](docker-compose.yml))
-- **Airflow** — orchestration (planned)
+- **Airflow** — orchestration: a daily DAG that runs each pipeline step in the Docker image ([airflow/](airflow/dags/ons_pipeline.py))
 - **Tableau** — dashboards, declared as dbt exposures ([dashboards/](dashboards/README.md))
 
 ---
@@ -95,6 +95,30 @@ docker compose up docs                                       # dbt docs on http:
 
 The image runs as a non-root user with uid 1000. On Linux, the mounted folders must be writable by that uid; Docker Desktop on macOS and Windows handles this automatically. The full build processes about 88M hourly rows. Inside the container DuckDB is capped at 6 GB (`DUCKDB_MEMORY_LIMIT`) with 2 dbt threads (`DBT_THREADS`), and spills to the named volume `duckdb_tmp` (`DUCKDB_TEMP_DIRECTORY`), so it leaves headroom in a Docker Desktop VM of 8 GB (a full build takes about 7 minutes on a Mac). A 4 GB cap was too tight: DuckDB failed with "Corrupt temporary file" while spilling heavily. Without the cap it would take 80% of the VM and spill to the mounted `data/` folder, which is slow on macOS. On a Mac, a run in the container is slower than a local run, because Docker Desktop runs Linux in a VM; Docker is for reproducibility, CI and deployment, and local runs stay the fastest way to develop.
 
+### With Airflow
+
+[airflow/docker-compose.yml](airflow/docker-compose.yml) runs Airflow 3 (LocalExecutor, Postgres metadata database) and the DAG [ons_pipeline](airflow/dags/ons_pipeline.py):
+
+```text
+extract_generation >> extract_modalidade >> is_location_day >> extract_epe_plants >> extract_siga >> dbt_build >> check_alerts
+```
+
+```bash
+docker compose build                                    # the ons_data image the tasks run
+echo "ONS_DATA_HOST_DIR=$PWD" > airflow/.env            # once: the repo path on the host
+docker compose -f airflow/docker-compose.yml up -d      # UI on http://localhost:8081
+docker compose -f airflow/docker-compose.yml down       # stop (keeps the Airflow metadata)
+```
+
+- **One container per task.** Each task is a `DockerOperator` that starts the `ons_data` image and runs one step (`python -m pipeline --only <step> --run-id <id> --skip-alerts`), with the same mounts as `docker compose run`. Airflow and dbt never share Python dependencies, and the stock `apache/airflow` image is used unchanged. The scheduler gets the Docker socket to start the containers; rebuild the image (`docker compose build`) after changing the code.
+- **One pipeline run per DAG run.** All tasks record under the same run id (`<scheduled time>Z-airflow`, e.g. `20261209T110000Z-airflow`), so `monitoring.mon_pipeline_runs` shows a DAG run like a local `python -m pipeline`. A retried step records a new attempt under the same run id, and the monitoring views count the latest attempt, so a failure fixed by a retry does not mark the run failed (the earlier attempt stays in `mon_pipeline_issues`).
+- **Schedule.** Daily at 08:00 Brasília time, no catch-up. The DAG starts paused; unpausing it after 08:00 starts that day's run right away (Airflow runs the latest missed slot), and a manual trigger made meanwhile waits for it. The plant-location loads (EPE, SIGA) change rarely and run on Mondays only; on other days the `is_location_day` check skips them and dbt builds on the locations already loaded. Trigger the DAG with `include_locations: true` to load them on any day.
+- **Retries and timeouts.** Ingestion steps retry twice, 10 minutes apart (ONS downloads can fail transiently), with a 30-minute timeout. `dbt_build` does not retry (a failure is a data or model problem) and times out after an hour.
+- **Alerts.** `check_alerts` runs even after a failed step (`trigger_rule="all_done"`) and runs `python -m pipeline.alerts <run id>`: alerts go to `logs/alerts.jsonl` as for a local run, and a critical alert fails the DAG run, so a failure shows red in the UI.
+- **One writer.** The DAG runs one run and one task at a time, because DuckDB allows one writing process. Don't run the pipeline locally or with `docker compose run` while a DAG run is in progress.
+- **Memory.** The task container caps DuckDB at 6 GB and Airflow needs about 1.5–2 GB, so give Docker Desktop at least 10–12 GB (Settings → Resources).
+- **Local only.** The UI has no login (`SimpleAuthManager` with everyone as admin) and listens on `localhost` only. It is a local development setup, not a shared server.
+
 ---
 
 ## Run Log, Monitoring and Alerting
@@ -112,7 +136,7 @@ Every run is recorded, so when something breaks you can see which step or dbt no
 | `logs/pipeline.log` | ingestion log lines, prefixed with the run id | Python logging (rotating file) |
 | `logs/dbt.log` | dbt's own log | dbt |
 
-Steps of one `python -m pipeline` run share a run id (`PIPELINE_RUN_ID`), so ingestion steps and dbt nodes can be joined. A step's status is `success`, `skipped` (optional source unreachable, or dry run), `failed` or `interrupted`; a step left `running` after its process ended was killed (e.g. out of memory). The run stops at the first failed step, prints a summary and exits with code 1.
+Steps of one `python -m pipeline` run (or one Airflow DAG run) share a run id (`PIPELINE_RUN_ID`), so ingestion steps and dbt nodes can be joined. A step's status is `success`, `skipped` (optional source unreachable, or dry run), `failed` or `interrupted`; a step left `running` after its process ended was killed (e.g. out of memory). The run stops at the first failed step, prints a summary and exits with code 1.
 
 ```sql
 -- Last runs and where they broke
@@ -153,7 +177,8 @@ GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on ev
 1. **Lint**: `ruff check` and `ruff format --check` on the Python code.
 2. **dbt build on sample data**: `ci/load_fixtures.py` loads a small sample of the raw tables (`ci/fixtures/`, a few hundred generation rows covering every entity category, plant match path, an SCD2 version change and an ONS duplicate row) into a fresh DuckDB, then `dbt build` runs every seed, snapshot, model and test, `mf validate-configs` validates the semantic layer, and `ci/check_metrics.py` checks that metric values match the marts.
 3. **Docker image**: the image is built and smoke-tested (`python -m pipeline --help`, `dbt parse` inside the container).
-4. **Publish docs** (push to `main` only): the dbt documentation site is deployed to GitHub Pages.
+4. **Airflow DAG**: `ci/check_airflow_dag.py` loads the DAG in the `apache/airflow` image and checks for import errors, the task order and the one-run-at-a-time limits.
+5. **Publish docs** (push to `main` only): the dbt documentation site is deployed to GitHub Pages.
 
 Run the same checks locally:
 
@@ -382,8 +407,9 @@ Monitoring views in the `data_quality` schema (tag `data_quality`): reconciliati
 
 ```text
 ons_data/
-├── .github/workflows/    # CI/CD (lint, dbt build on sample data, docs to GitHub Pages)
-├── ci/                   # CI dbt profile and raw-data sample (fixtures)
+├── .github/workflows/    # CI/CD (lint, dbt build on sample data, Docker image, Airflow DAG, docs to GitHub Pages)
+├── airflow/              # Airflow 3 Compose stack and the ons_pipeline DAG
+├── ci/                   # CI dbt profile, raw-data sample (fixtures), metric and DAG checks
 ├── docker/               # dbt profile used inside the Docker image
 ├── data/                 # local DuckDB database (not committed)
 ├── ingestion/            # Python ingestion (ONS S3 incremental loads; optional ANEEL/EPE locations)
@@ -434,11 +460,11 @@ ons_data/
 - Alerting on failed or unfinished runs, new dbt warnings and stale data (log and `logs/alerts.jsonl`).
 - Dashboards declared as dbt exposures, with Tableau connection paths (JDBC or CSV export) and a spec per dashboard.
 - Docker image and Compose services for the pipeline and dbt docs, built and smoke-tested in CI.
+- Airflow orchestration: a daily DAG running each step in the Docker image, one pipeline run id per DAG run, retries counted by latest attempt, alerts checked at the end.
 
 ### Backlog
 
 - Investigate operational-stage classification and its effect on generation measurements.
-- Add Airflow orchestration.
 - Send alerts to an external channel (Slack or email) in addition to the log and file.
 - Build the four Tableau workbooks from the specs in [dashboards/README.md](dashboards/README.md), and add their URLs to the exposures.
 
