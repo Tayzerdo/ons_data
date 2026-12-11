@@ -224,10 +224,25 @@ models:
         description: Plant phase in SIGA, or Existing / Planned in EPE.
       - name: has_state_mismatch
         description: "{{ doc('col_has_state_mismatch') }}"
+      - name: has_planned_phase_but_generates
+        description: >
+          The location source lists the plant as Planned, but it has generated
+          (the EPE snapshot lags). Trust dsc_operating_stage.
+        data_tests:
+          # One failing row per plant, so the alert notices when the count grows
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: "= false"
+              config:
+                severity: warn
       - name: dtm_first_generation
         description: First hour with a generation record for the entity.
       - name: dtm_last_generation
         description: Last hour with a generation record for the entity.
+      - name: dsc_operating_stage
+        description: "{{ doc('col_dsc_operating_stage') }}"
+      - name: is_in_operation
+        description: "{{ doc('col_is_in_operation') }}"
 
   - name: rpt_generation_current
     description: >
@@ -292,6 +307,10 @@ models:
         description: "{{ doc('col_id_state') }}"
       - name: dsc_state_name
         description: "{{ doc('col_dsc_state_name') }}"
+      - name: dsc_operating_stage
+        description: "{{ doc('col_dsc_operating_stage') }}"
+      - name: is_in_operation
+        description: "{{ doc('col_is_in_operation') }}"
       - name: cod_plant_entity_key
         description: Matched production plant (NULL for aggregated entities and unmatched plants).
       - name: dsc_aneel_status

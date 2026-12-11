@@ -138,3 +138,15 @@ How the plant was found in the location source: `CEG` (full CEG) or `CEG core`
 {% docs col_has_state_mismatch %}
 True when the SIGA main state differs from the ONS state: check the coordinate.
 {% enddocs %}
+
+{% docs col_dsc_operating_stage %}
+Current operating stage of the generation entity, from its generation history
+(dim_generation_entity_operating_stage): Generating, Standby, Commissioning,
+Inactive, Never generated or Not reporting.
+{% enddocs %}
+
+{% docs col_is_in_operation %}
+True when the entity can still generate (stage Commissioning, Generating or
+Standby). Filter on it for capacity factors: inactive plants still report
+hours.
+{% enddocs %}

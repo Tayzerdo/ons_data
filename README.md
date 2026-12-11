@@ -308,6 +308,26 @@ Plant coordinates, one row per located plant, kept apart from `dim_production_pl
 - Coordinates outside Brazil's bounding box are discarded; `has_state_mismatch` flags plants whose SIGA state differs from the ONS state.
 - Coverage: `data_quality.dq_plant_location_coverage`. With EPE alone, about half of the plants in `modalidade_usina` are located, covering 92–100% of 2025 generation of individual plants per plant type.
 - Both sources are optional: when a service is unreachable the ingestion logs a warning, keeps the previous load and exits successfully, recording the step as `skipped` (`--strict` to fail); a source never loaded is treated as empty (macro `optional_source`). `extract_siga --file <path>` loads a CSV downloaded in a browser. Skip the whole chain with `dbt build --exclude tag:plant_location`.
+- ANEEL's open-data portal (`dadosabertos.aneel.gov.br`) times out or refuses connections from outside Brazil in our runs, so SIGA has never loaded automatically here and plants are located by EPE only. Download the SIGA CSV in a browser (or through a Brazilian connection) and load it with `--file`.
+
+### Operating stage: `dim_generation_entity_operating_stage`
+
+Which entities are generating, on standby, new, or stopped, derived from the generation history as of the latest published day. The source fields cannot answer it (investigated on the full database, December 2026):
+
+- **ANEEL status** (`modalidade_usina.sts_aneel`) is `A` (Active) for 98.5% of plants, empty for 94 and `I` for 24; the documented `P`, `C` and `O` codes never appear. It exists only for individual plants: aggregated groups (Tipo II-C clusters, Tipo III small plants, MMGD), about 40% of recent generation, have none. Plants marked Active include plants that stopped generating years ago.
+- **EPE phase** (`Existing` / `Planned`) lags: 20 plants listed as Planned already generate (14 in the last 30 days); `rpt_plant_locations.has_planned_phase_but_generates` flags them (warning test). The SIGA phase is not loaded (see above).
+- **Effect on measurements:** 55 individual plants (6,154 MW) report hours but generated nothing for 6+ months (thermal backups waiting for dispatch, biomass plants, 11 hydro plants silent since 2022–2025). Their authorized power counts as unused capacity: they are 2.6% of the capacity-factor denominator and lower the recent capacity factor from 39.9% to 38.8%. Commissioning ramp-up (14 plants, 1,954 MW in the last year) changes it by less than 0.01 points.
+
+| Stage | Rule (checked in order; days before the latest published day, dbt vars `operating_stage_*`) | In operation |
+| ----- | ---- | ------------ |
+| Not reporting | no record for 30 days (retired, renamed or merged entities) | no |
+| Never generated | reports, never above zero | no |
+| Commissioning | first generation within 90 days | yes |
+| Generating | generated within 30 days | yes |
+| Standby | last generation 30–365 days ago (e.g. thermal backup, biomass off-season) | yes |
+| Inactive | reports, but no generation for 365 days or more | no |
+
+`is_in_operation` is the filter for capacity factors (metric `capacity_factor_in_operation`). The stage is current: applied to older periods it describes the entity today, not then. It is in `rpt_generation_current`, `rpt_plant_locations` and the semantic layer (`current_generation_entity__operating_stage`).
 
 ### Calendars: `dim_time` and `dim_date`
 
@@ -333,14 +353,14 @@ Wide tables with every attribute pre-joined (plant name and type, fuel, operatio
 | `rpt_generation_daily` | generation entity × day (~3.6M rows instead of 88M hourly) | trends: daily MWh, average and peak MW, capacity factor, hours reported / missing; date, ISO week (`dte_week`, `num_week`), month and year columns |
 | `rpt_generation_mix_daily` | day × fuel type × plant type × subsystem × state × entity category (~1M rows) | dashboards: the daily generation mix with additive measures only (MWh, capacity factor numerator and denominator, entities, hours reported / missing), small enough to export to a file |
 | `rpt_generation_current` | generation entity that reported in the last 7 days | operations: MW and load factor at each entity's last reported hour, whether that is the latest published hour (`is_last_hour_reported`), how many hours it lags (`num_hours_behind`) and whether it is producing (`is_generating`) |
-| `rpt_plant_locations` | generation entity (current version) | maps: coordinates of individual plants (ANEEL SIGA / EPE WebMap); others, including aggregated groups, placed by state (`dsc_location_precision`) |
+| `rpt_plant_locations` | generation entity (current version) | maps: coordinates of individual plants (ANEEL SIGA / EPE WebMap); others, including aggregated groups, placed by state (`dsc_location_precision`); operating stage |
 
 Notes:
 
 - `rpt_generation_daily` takes attributes from the dimension version valid at the last reported hour of the day; `dq_assert_rpt_generation_daily_matches_fact` checks that daily totals match the hourly fact for every year, and `dq_assert_rpt_generation_mix_daily_matches_daily` checks the mix against the daily table.
 - Compute ratios in the BI tool from sums, e.g. capacity factor = `SUM(val_plant_generation_mwh) / SUM(val_capacity_mwh)` on `rpt_generation_mix_daily`, never as an average of row-level ratios.
 - ONS publishes the latest day in parts (e.g. 243 of 692 entities first). `rpt_generation_current` keeps entities that have not reported the latest hour yet, flagged with `is_last_hour_reported = false` and `num_hours_behind`, instead of dropping them. Active, producing entities: `is_last_hour_reported and is_generating`. "Latest" is the latest hour published by ONS, not the wall clock.
-- Plant attributes (ANEEL status, authorized power) are current values.
+- Plant attributes (ANEEL status, authorized power) and the operating stage (`dsc_operating_stage`, `is_in_operation`, in `rpt_generation_current` and `rpt_plant_locations`) are current values.
 - `rpt_plant_locations` is part of the optional location chain (`--exclude tag:plant_location` skips it).
 
 ### Semantic layer
@@ -351,6 +371,7 @@ Semantic models declare how the marts join and what can be aggregated; MetricFlo
 generation (fct_power_generation)
    --generation_entity-->  generation_entities (dim_generation_entity)
                               --production_plant-->  production_plants (dim_production_plants)
+   --current_generation_entity-->  generation_entity_stages (dim_generation_entity_operating_stage)
 ```
 
 The `generation_entity` entity joins on the version key, so `generation_entity__fuel_type` is the fuel type valid at each hour; the entity id is `generation_entity__sk_generation_entity`.
@@ -361,18 +382,19 @@ The `generation_entity` entity joins on the version key, so `generation_entity__
 | `average_generation_mw` | total MWh / hours with a value (zero included): average power of the selected slice |
 | `average_generation_mw_when_generating` | total MWh / hours above zero: average output while producing (differs for solar and dispatched thermal) |
 | `capacity_factor` | generation / (authorized power x hours with a value), matched individual plants only; same definition as `val_capacity_factor` in `rpt_generation_daily` |
+| `capacity_factor_in_operation` | `capacity_factor` for plants that can still generate today (operating stage Commissioning, Generating or Standby): inactive plants that still report hours do not count as unused capacity; the stage is current, so use it for recent periods |
 | `reporting_entities` | distinct generation entities with records |
 | `missing_value_share` | hourly records without a value / all hourly records |
 | `hours_with_value`, `hours_generating`, `plant_generation_mwh`, `capacity_mwh`, `generation_records`, `missing_value_records` | base metrics of the ratios above |
 
-Every metric can be grouped by `metric_time` (hour to year) and by any dimension of the generation entity (`plant_type`, `fuel_type`, `subsystem_name`, `state_name`, `entity_category`, ...) or of the matched plant (`aneel_status`, `has_generation_data`, ...).
+Every metric can be grouped by `metric_time` (hour to year) and by any dimension of the generation entity (`plant_type`, `fuel_type`, `subsystem_name`, `state_name`, `entity_category`, ...) or of the matched plant (`aneel_status`, `has_generation_data`, ...), and by the entity's current operating stage (`current_generation_entity__operating_stage`, `current_generation_entity__is_in_operation`).
 
 Saved queries ([_saved_queries.yml](models/semantic/_saved_queries.yml)) define the standard stakeholder questions once:
 
 | Saved query | Question |
 | ----------- | -------- |
 | `daily_generation_by_subsystem` | energy and average MW per day and subsystem |
-| `monthly_generation_by_fuel_type` | generation mix and capacity factor per month |
+| `monthly_generation_by_fuel_type` | generation mix and capacity factor (all plants and plants in operation) per month |
 | `daily_data_completeness` | records, missing values and reporting entities per day |
 
 ```bash
@@ -386,6 +408,8 @@ mf query --metrics total_generation_mwh,average_generation_mw \
 mf query --metrics capacity_factor \
          --group-by generation_entity__production_plant__aneel_status \
          --explain                       # show the generated SQL
+mf query --metrics capacity_factor,capacity_factor_in_operation \
+         --group-by metric_time__month,current_generation_entity__operating_stage
 ```
 
 The definitions are dbt Semantic Layer YAML: locally they are queried with the MetricFlow CLI; serving them to BI tools through the Semantic Layer APIs requires dbt Cloud. CI runs `mf validate-configs` against the sample build, then [ci/check_metrics.py](ci/check_metrics.py) compares metric values by day with the marts (total MWh, records, missing records and reporting entities with `fct_power_generation_daily`; capacity factor with `rpt_generation_daily`), so metric and table definitions cannot drift apart.
@@ -477,11 +501,12 @@ ons_data/
 - Dashboards declared as dbt exposures, with Tableau connection paths (JDBC or CSV export) and a spec per dashboard.
 - Docker image and Compose services for the pipeline and dbt docs, built and smoke-tested in CI.
 - Airflow orchestration: a daily DAG running each step in the Docker image, one pipeline run id per DAG run, retries counted by latest attempt, alerts checked at the end.
+- Operating stage of each generation entity, derived from its generation history (the ANEEL status and EPE phase do not separate it), with a capacity factor for plants in operation.
 
 ### Backlog
 
-- Investigate operational-stage classification and its effect on generation measurements.
-- Build the four Tableau workbooks from the specs in [dashboards/README.md](dashboards/README.md), and add their URLs to the exposures.
+- Pipeline monitoring dashboard in Grafana (runs, step durations, failures, alerts, data freshness), replacing the Tableau pipeline-health dashboard.
+- Build the Operations current, Generation trends and Plant map workbooks in Tableau Public from the CSV export ([dashboards/README.md](dashboards/README.md)), and add their Tableau Public URLs to the exposures.
 
 ## Project Goal
 

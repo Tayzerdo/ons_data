@@ -64,6 +64,12 @@ snapshots:
     +schema: snapshots
 
 vars:
+  # Operating stage of each generation entity (dim_generation_entity_operating_stage),
+  # in days before the latest published day.
+  operating_stage_not_reporting_days: 30   # no record for longer: Not reporting
+  operating_stage_commissioning_days: 90   # first generation within: Commissioning
+  operating_stage_generating_days: 30      # generated within: Generating
+  operating_stage_inactive_days: 365       # no generation for longer: Inactive (else Standby)
   # Alert (monitoring.mon_alerts) when the latest generation hour is older than this.
   # ONS usually publishes with a lag of one to two days.
   alert_stale_data_hours: 72
