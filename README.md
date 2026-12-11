@@ -55,6 +55,7 @@ Requires Python 3.11+.
 ```bash
 pip install -r requirements.txt
 cp profiles.yml.example ~/.dbt/profiles.yml   # if you don't have an ons_data profile yet
+cp .env.example .env                          # optional: alert email settings (see Alerting > Email)
 dbt deps
 
 # Whole pipeline (run from the project root): ingestion, then dbt build
@@ -114,7 +115,7 @@ docker compose -f airflow/docker-compose.yml down       # stop (keeps the Airflo
 - **One pipeline run per DAG run.** All tasks record under the same run id (`<scheduled time>Z-airflow`, e.g. `20261209T110000Z-airflow`), so `monitoring.mon_pipeline_runs` shows a DAG run like a local `python -m pipeline`. A retried step records a new attempt under the same run id, and the monitoring views count the latest attempt, so a failure fixed by a retry does not mark the run failed (the earlier attempt stays in `mon_pipeline_issues`).
 - **Schedule.** Daily at 08:00 Brasília time, no catch-up. The DAG starts paused; unpausing it after 08:00 starts that day's run right away (Airflow runs the latest missed slot), and a manual trigger made meanwhile waits for it. The plant-location loads (EPE, SIGA) change rarely and run on Mondays only; on other days the `is_location_day` check skips them and dbt builds on the locations already loaded. Trigger the DAG with `include_locations: true` to load them on any day.
 - **Retries and timeouts.** Ingestion steps retry twice, 10 minutes apart (ONS downloads can fail transiently), with a 30-minute timeout. `dbt_build` does not retry (a failure is a data or model problem) and times out after an hour.
-- **Alerts.** `check_alerts` runs even after a failed step (`trigger_rule="all_done"`) and runs `python -m pipeline.alerts <run id>`: alerts go to `logs/alerts.jsonl` as for a local run, and a critical alert fails the DAG run, so a failure shows red in the UI.
+- **Alerts.** `check_alerts` runs even after a failed step (`trigger_rule="all_done"`) and runs `python -m pipeline.alerts <run id>`: alerts go to `logs/alerts.jsonl` and email as for a local run, and a critical alert fails the DAG run, so a failure shows red in the UI.
 - **One writer.** The DAG runs one run and one task at a time, because DuckDB allows one writing process. Don't run the pipeline locally or with `docker compose run` while a DAG run is in progress.
 - **Memory.** The task container caps DuckDB at 6 GB and Airflow needs about 1.5–2 GB, so give Docker Desktop at least 10–12 GB (Settings → Resources).
 - **Local only.** The UI has no login (`SimpleAuthManager` with everyone as admin) and listens on `localhost` only. It is a local development setup, not a shared server.
@@ -152,7 +153,7 @@ where is_blocking and cod_run_id = '<run id>';
 
 ### Alerting
 
-At the end of every `python -m pipeline` run, [pipeline/alerts.py](pipeline/alerts.py) reads the alerts of that run from `monitoring.mon_alerts` and sends each one to the pipeline log (ERROR for critical, WARNING for warning) and to `logs/alerts.jsonl`; the run summary lists them too. The rules live in dbt, so they are documented and tested like any other model:
+At the end of every `python -m pipeline` run, [pipeline/alerts.py](pipeline/alerts.py) reads the alerts of that run from `monitoring.mon_alerts` and sends them to the pipeline log (ERROR for critical, WARNING for warning), to `logs/alerts.jsonl` and, when configured, by email; the run summary lists them too. The rules live in dbt, so they are documented and tested like any other model:
 
 | Rule | Severity | Fires when |
 | ---- | -------- | ---------- |
@@ -161,12 +162,26 @@ At the end of every `python -m pipeline` run, [pipeline/alerts.py](pipeline/aler
 | `new_dbt_warning` | warning | a dbt test warns that did not warn the last time it actually ran (skipped executions, e.g. after an upstream failure, are ignored), or its failing rows grew by more than `alert_warning_growth_pct` (dbt var, default 10%); warnings that grow with the data, such as missing values in each new load, do not alert every run |
 | `stale_data` | warning | the latest generation hour is older than `alert_stale_data_hours` (dbt var, default 72) |
 
-If the alerts cannot be read, an `alert_check_failed` alert is sent instead, so a broken check is not silent. Alerts go to the log and a file only; another channel (Slack, email) is one more function in `NOTIFIERS`.
+If the alerts cannot be read, an `alert_check_failed` alert is sent instead, so a broken check is not silent. Each channel is a function in `NOTIFIERS` that receives all the alerts of a run; a failing channel (e.g. the SMTP server is down) is logged and does not stop the others.
 
 ```bash
 python -m pipeline.alerts             # check the latest run again (exit code 1 on critical alerts)
 python -m pipeline.alerts <run id>    # check a given run
+python -m pipeline.alerts --test-email   # send a test email with the current settings
 ```
+
+#### Email
+
+A run with alerts sends one email listing all of them, critical first, with a subject such as `[ons_data] CRITICAL run_failed: run <run id>` or `[ons_data] 2 alerts (1 critical): run <run id>`. A run without alerts sends nothing. Email is off until it is configured, so CI and fresh clones send nothing.
+
+The credentials stay in a `KEY=value` file outside the repo (e.g. `~/secrets/ons_data.env`, never committed or copied into the Docker image), with the keys listed in [.env.example](.env.example). Only those email keys are read from it, so the file can hold other projects' secrets too. With Gmail, an account can send to itself:
+
+1. Turn on 2-Step Verification for the Google account, then create an App Password at <https://myaccount.google.com/apppasswords>. Gmail's SMTP server does not accept the normal account password.
+2. In the secrets file, set `EMAIL_TO` (comma-separated recipients) and `SMTP_PASSWORD` (the App Password). The SMTP login (`SMTP_USER`) and sender (`EMAIL_FROM`) default to the first recipient, and the server to `smtp.gmail.com:587` with STARTTLS (`SMTP_HOST`, `SMTP_PORT`; port 465 uses SSL).
+3. `cp .env.example .env` and set `ALERT_SECRETS_FILE` to the file's absolute path. `.env` is git-ignored and holds only the path. The same keys can also be set in `.env` or the environment, which take precedence over the file.
+4. `python -m pipeline.alerts --test-email`.
+
+Local runs read `.env` through python-dotenv. The `pipeline` service of `docker-compose.yml` mounts the secrets file read-only into the container (without it, `.env.example`, which has no password, so email is off). For Airflow, set `ALERT_SECRETS_FILE` in `airflow/.env` too: the DAG mounts the file into the `check_alerts` container only, so Airflow never reads the credentials, and they are not stored in its database or shown in the UI.
 
 ---
 
@@ -432,6 +447,7 @@ ons_data/
 ├── dbt_project.yml
 ├── Dockerfile            # image of the whole pipeline
 ├── docker-compose.yml    # pipeline and docs services, data/logs mounted
+├── .env.example          # alert email settings (copy to .env, git-ignored)
 ├── profiles.yml.example
 ├── requirements.txt
 └── README.md
@@ -457,7 +473,7 @@ ons_data/
 - Semantic layer (MetricFlow metrics over the star schema) and reporting tables for BI and operations (daily, current, plant locations).
 - Data model review: entity-level SCD2 attributes, one "current" definition, daily calendar, documented design decisions.
 - Semantic layer review: capacity factor, saved queries, and a CI check that metric values match the marts.
-- Alerting on failed or unfinished runs, new dbt warnings and stale data (log and `logs/alerts.jsonl`).
+- Alerting on failed or unfinished runs, new dbt warnings and stale data (log, `logs/alerts.jsonl` and email).
 - Dashboards declared as dbt exposures, with Tableau connection paths (JDBC or CSV export) and a spec per dashboard.
 - Docker image and Compose services for the pipeline and dbt docs, built and smoke-tested in CI.
 - Airflow orchestration: a daily DAG running each step in the Docker image, one pipeline run id per DAG run, retries counted by latest attempt, alerts checked at the end.
@@ -465,7 +481,6 @@ ons_data/
 ### Backlog
 
 - Investigate operational-stage classification and its effect on generation measurements.
-- Send alerts to an external channel (Slack or email) in addition to the log and file.
 - Build the four Tableau workbooks from the specs in [dashboards/README.md](dashboards/README.md), and add their URLs to the exposures.
 
 ## Project Goal

@@ -8,6 +8,7 @@
 #
 # data/ (DuckDB), logs/ and dashboards/data/ (Tableau CSVs) are bind mounts:
 # the same files as a local run, so local tools and Tableau keep working.
+# Nothing from .env or the secrets file is copied into the image.
 # DuckDB allows one writing process: do not run the pipeline in the container
 # and locally (or with a live Tableau connection) at the same time.
 # DuckDB spills to the named volume duckdb_tmp (a plain disk in the Docker VM):
@@ -17,11 +18,16 @@
 x-project: &project
   build: .
   image: ons_data:latest
+  environment:
+    ALERT_SECRETS_FILE: /run/secrets/alert_email.env
   volumes:
     - ./data:/app/data
     - ./logs:/app/logs
     - ./dashboards/data:/app/dashboards/data
     - duckdb_tmp:/tmp/duckdb
+    # Alert email credentials (ALERT_SECRETS_FILE in .env, outside the repo);
+    # without it, .env.example (no password: email off)
+    - ${ALERT_SECRETS_FILE:-./.env.example}:/run/secrets/alert_email.env:ro
 
 services:
   pipeline:
