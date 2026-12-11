@@ -37,6 +37,9 @@ x-airflow-common: &airflow-common
     ONS_DATA_IMAGE: ${ONS_DATA_IMAGE:-ons_data:latest}
     # DuckDB spill volume of the repo's docker-compose.yml (project ons_data)
     ONS_DATA_TMP_VOLUME: ${ONS_DATA_TMP_VOLUME:-ons_data_duckdb_tmp}
+    # Optional: host path of the alert email secrets file; the DAG mounts it
+    # read-only into the check_alerts container only (see .env.example)
+    ALERT_SECRETS_FILE: ${ALERT_SECRETS_FILE:-}
   volumes:
     - ./dags:/opt/airflow/dags
     - ./logs:/opt/airflow/logs
