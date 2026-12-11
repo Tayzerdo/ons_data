@@ -53,6 +53,15 @@ MOUNTS = [
 RUN_ID = "{{ dag_run.run_after.strftime('%Y%m%dT%H%M%SZ') }}-airflow"
 
 
+class PipelineDockerOperator(DockerOperator):
+    """DockerOperator without template files. DockerOperator renders any string
+    ending in .sh, .bash or .env as the name of a template file, so the secrets
+    file mount (a host path ending in .env) would fail with TemplateNotFound.
+    Jinja expressions such as RUN_ID still render."""
+
+    template_ext = ()
+
+
 def pipeline_task(
     task_id: str,
     command: list[str],
@@ -60,7 +69,7 @@ def pipeline_task(
     environment: dict[str, str] | None = None,
     **kwargs,
 ) -> DockerOperator:
-    return DockerOperator(
+    return PipelineDockerOperator(
         task_id=task_id,
         image=IMAGE,
         command=command,
