@@ -43,6 +43,13 @@ locations as (
     select *
     from {{ ref('dim_production_plant_locations') }}
 
+),
+
+stages as (
+
+    select *
+    from {{ ref('dim_generation_entity_operating_stage') }}
+
 )
 
 select
@@ -78,10 +85,18 @@ select
     locations.dsc_municipalities,
     locations.dsc_plant_phase,
     coalesce(locations.has_state_mismatch, false) as has_state_mismatch,
+    -- The location source still lists the plant as planned, but it generates
+    -- (the source lags): trust the operating stage
+    coalesce(
+        locations.dsc_plant_phase = 'Planned' and stages.dte_first_generation is not null,
+        false
+    ) as has_planned_phase_but_generates,
 
     -- Activity
     history.dtm_first_generation,
-    history.dtm_last_generation
+    history.dtm_last_generation,
+    stages.dsc_operating_stage,
+    stages.is_in_operation
 
 from entities
 inner join history
@@ -90,3 +105,5 @@ left join plants
     on entities.cod_plant_entity_key = plants.cod_plant_entity_key
 left join locations
     on entities.cod_plant_entity_key = locations.cod_plant_entity_key
+left join stages
+    on entities.cod_generation_entity_key = stages.cod_generation_entity_key

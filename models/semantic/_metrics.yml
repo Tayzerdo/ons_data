@@ -46,6 +46,21 @@ metrics:
       numerator: plant_generation_mwh
       denominator: capacity_mwh
 
+  - name: capacity_factor_in_operation
+    label: Capacity factor (plants in operation)
+    description: >
+      capacity_factor for plants that can still generate today (operating
+      stage Commissioning, Generating or Standby). Inactive plants still
+      report hours with zero or no generation, and their authorized power
+      would count as unused capacity. The stage is current, so use it for
+      recent periods.
+    type: ratio
+    type_params:
+      numerator: plant_generation_mwh
+      denominator: capacity_mwh
+    filter: |
+      {{ Dimension('current_generation_entity__is_in_operation') }}
+
   - name: reporting_entities
     label: Reporting entities
     description: Distinct generation entities (plants and aggregated groups) with at least one hourly record.

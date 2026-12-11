@@ -8,6 +8,7 @@
 # Join paths:
 #   generation --(generation_entity)--> generation_entities
 #              --(production_plant)--> production_plants
+#   generation --(current_generation_entity)--> generation_entity_stages
 #
 # The generation_entity entity joins on the SCD2 version key
 # (cod_generation_entity_version_key), so every attribute is the one valid at
@@ -28,6 +29,10 @@ semantic_models:
       - name: generation_entity
         type: foreign
         expr: cod_generation_entity_version_key
+      # The entity itself (all versions), for its current attributes
+      - name: current_generation_entity
+        type: foreign
+        expr: cod_generation_entity_key
     dimensions:
       - name: generation_hour
         type: time
@@ -126,6 +131,23 @@ semantic_models:
         type: categorical
         expr: is_current
       - name: is_last_hour_reported
+        type: categorical
+
+  - name: generation_entity_stages
+    description: >
+      Current operating stage of each generation entity
+      (dim_generation_entity_operating_stage), derived from its generation
+      history. Current, not historical: it describes the entity today.
+    model: ref('dim_generation_entity_operating_stage')
+    entities:
+      - name: current_generation_entity
+        type: primary
+        expr: cod_generation_entity_key
+    dimensions:
+      - name: operating_stage
+        type: categorical
+        expr: dsc_operating_stage
+      - name: is_in_operation
         type: categorical
 
   - name: production_plants

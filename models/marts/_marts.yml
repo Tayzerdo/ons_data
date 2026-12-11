@@ -241,6 +241,56 @@ models:
         data_tests:
           - not_null
 
+  - name: dim_generation_entity_operating_stage
+    description: >
+      Operating stage of each generation entity (Never generated,
+      Commissioning, Generating, Standby, Inactive, Not reporting), derived
+      from its generation history as of the latest published day. The source
+      fields do not separate these stages: the ANEEL status is 'Active' for
+      almost every plant and exists only for individual plants, and the EPE
+      phase lags. Thresholds are dbt vars (operating_stage_*). Relate on
+      cod_generation_entity_key; is_in_operation filters capacity factors to
+      plants that can still generate. The stage is the current one.
+    columns:
+      - name: cod_generation_entity_key
+        description: "{{ doc('col_cod_generation_entity_key') }}"
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_generation_entity')
+                field: cod_generation_entity_key
+      - name: dsc_operating_stage
+        description: >
+          Not reporting (no record for operating_stage_not_reporting_days),
+          Never generated, Commissioning (first generation within
+          operating_stage_commissioning_days), Generating (generated within
+          operating_stage_generating_days), Standby (no generation for longer,
+          but within operating_stage_inactive_days) or Inactive (no generation
+          for operating_stage_inactive_days or more), checked in this order.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Not reporting', 'Never generated', 'Commissioning', 'Generating', 'Standby', 'Inactive']
+      - name: is_in_operation
+        description: True for Commissioning, Generating and Standby.
+        data_tests:
+          - not_null
+      - name: dte_first_reported
+        description: First day with a record.
+      - name: dte_last_reported
+        description: Last day with a record.
+      - name: dte_first_generation
+        description: First day with generation above zero (null if never).
+      - name: dte_last_generation
+        description: Last day with generation above zero (null if never).
+      - name: num_days_since_last_generation
+        description: Days from dte_last_generation to dte_reference (null if never generated).
+      - name: dte_reference
+        description: Latest day published by ONS, the reference for the stage.
+
   - name: dim_production_plant_locations
     description: >
       Optional location of production plants (ANEEL SIGA, then EPE WebMap),

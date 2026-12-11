@@ -57,6 +57,13 @@ plants as (
     select *
     from {{ ref('dim_production_plants') }}
 
+),
+
+stages as (
+
+    select *
+    from {{ ref('dim_generation_entity_operating_stage') }}
+
 )
 
 select
@@ -83,6 +90,8 @@ select
     entities.dsc_subsystem_name,
     entities.id_state,
     entities.dsc_state_name,
+    stages.dsc_operating_stage,
+    stages.is_in_operation,
 
     -- Production plant
     entities.cod_plant_entity_key,
@@ -105,3 +114,5 @@ inner join entities
         = entities.cod_generation_entity_version_key
 left join plants
     on entities.cod_plant_entity_key = plants.cod_plant_entity_key
+left join stages
+    on last_reported.cod_generation_entity_key = stages.cod_generation_entity_key
