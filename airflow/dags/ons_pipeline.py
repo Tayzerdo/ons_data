@@ -37,6 +37,8 @@ TIMEZONE = "America/Sao_Paulo"
 # Host path of the alert email credentials (KEY=value file), optional
 ALERT_SECRETS_FILE = os.environ.get("ALERT_SECRETS_FILE", "").strip()
 SECRETS_TARGET = "/run/secrets/alert_email.env"
+# Grafana monitoring Postgres, as seen from a container (empty: no sync)
+MONITORING_DB_HOST = os.environ.get("MONITORING_DB_HOST", "").strip()
 
 # Same mounts as the repo's docker-compose.yml: the DuckDB file, logs and
 # Tableau CSVs on the host, and DuckDB's spill directory on a named volume
@@ -148,7 +150,12 @@ with DAG(
             if ALERT_SECRETS_FILE
             else []
         ),
-        environment={"ALERT_SECRETS_FILE": SECRETS_TARGET} if ALERT_SECRETS_FILE else None,
+        environment={
+            **({"ALERT_SECRETS_FILE": SECRETS_TARGET} if ALERT_SECRETS_FILE else {}),
+            # The alert check also copies the monitoring tables to Grafana's Postgres
+            **({"MONITORING_DB_HOST": MONITORING_DB_HOST} if MONITORING_DB_HOST else {}),
+        },
+        extra_hosts={"host.docker.internal": "host-gateway"},
         retries=0,
         trigger_rule="all_done",
     )

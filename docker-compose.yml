@@ -20,6 +20,11 @@ x-project: &project
   image: ons_data:latest
   environment:
     ALERT_SECRETS_FILE: /run/secrets/alert_email.env
+    # Grafana monitoring: the Postgres of grafana/docker-compose.yml, published
+    # on the host; set when MONITORING_DB_HOST is set in .env
+    MONITORING_DB_HOST: ${MONITORING_DB_HOST:+host.docker.internal}
+  extra_hosts:
+    - "host.docker.internal:host-gateway"  # Docker Desktop has it; Linux needs this
   volumes:
     - ./data:/app/data
     - ./logs:/app/logs

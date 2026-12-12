@@ -1,21 +1,29 @@
-# Dashboards (Tableau)
+# Dashboards (Tableau Public and Grafana)
 
-Four Tableau dashboards are built on the `reporting` and `monitoring` tables. Each one is declared as a dbt **exposure** ([models/exposures.yml](../models/exposures.yml)), so dbt docs shows which models feed it, and `dbt build -s +exposure:<name>` rebuilds and tests everything a dashboard uses.
+Three Tableau dashboards are built on the `reporting` tables and published to Tableau Public; pipeline health is a Grafana dashboard on the `monitoring` tables. Each one is declared as a dbt **exposure** ([models/exposures.yml](../models/exposures.yml)), so dbt docs shows which models feed it, and `dbt build -s +exposure:<name>` rebuilds and tests everything a dashboard uses.
 
 | Exposure | Dashboard | Tables |
 | -------- | --------- | ------ |
 | `operations_current` | Operations: current generation | `rpt_generation_current`, `rpt_plant_locations` |
 | `generation_trends` | Generation trends | `rpt_generation_mix_daily` |
-| `pipeline_health` | Pipeline health | `mon_pipeline_runs`, `mon_pipeline_issues`, `mon_alerts` |
+| `pipeline_health` | Pipeline health (Grafana, http://localhost:3000) | `mon_pipeline_runs`, `mon_pipeline_issues`, `mon_alerts` (copied to Postgres after each run) |
 | `plant_map` | Plant map | `rpt_plant_locations` |
 
-After you publish a workbook, add its `url` to the exposure and raise `maturity` from `low` to `medium`.
+After you publish a workbook to Tableau Public, add its URL to the exposure's `url` and raise `maturity` from `low` to `medium`.
 
 ## Connecting Tableau to the data
 
+### Tableau Public (free)
+
+Tableau Public (the free desktop edition) connects to files, not to database drivers, so it uses path B (CSV files). Workbooks are saved to your Tableau Public profile, which gives each one a public URL: the URL to put in the exposure.
+
+- Everything published is public, workbook and data. ONS, EPE and ANEEL data are open data, so the three reporting dashboards can be published; pipeline health stays in Grafana.
+- Data is stored as an extract in the published workbook, and Tableau Public limits the rows per data source (15 million at the time of writing). The exported files are far below it (`rpt_generation_mix_daily` is about 1M rows).
+- To update a published dashboard: re-run the export after a pipeline run, refresh the data sources in Tableau Public, and save to your profile again.
+
 ### Path A: direct connection (JDBC)
 
-Use this path if your Tableau edition shows **Connect → To a Server → More… → Other Databases (JDBC)**.
+Use this path if your Tableau edition shows **Connect → To a Server → More… → Other Databases (JDBC)** (Tableau Desktop, not Tableau Public).
 
 1. Download the DuckDB JDBC driver (`duckdb_jdbc-<version>.jar`, from Maven Central, `org.duckdb:duckdb_jdbc`). Use the same DuckDB version as the project.
 2. Copy the jar to `~/Library/Tableau/Drivers` (macOS) or `C:\Program Files\Tableau\Drivers` (Windows), then restart Tableau.
@@ -23,7 +31,7 @@ Use this path if your Tableau edition shows **Connect → To a Server → More�
    - URL: `jdbc:duckdb:/<absolute path>/ons_data/data/ons_data.duckdb`
    - Dialect: SQL92
    - Properties: `duckdb.read_only=true`
-4. Pick the tables from the `reporting` and `monitoring` schemas, and set the data source to **Extract**.
+4. Pick the tables from the `reporting` schema, and set the data source to **Extract**.
 
 DuckDB allows one process to write to the file, *or* several processes to read it, not both at once. A live Tableau connection, even a read-only one, blocks the pipeline. Work from the extract, and close the workbook or its live connection before running `python -m pipeline`. After the run, refresh the extract.
 
@@ -35,7 +43,7 @@ Every Tableau edition, including the free ones, reads text files.
 python dashboards/export_for_tableau.py
 ```
 
-The script writes `dashboards/data/<table>.csv` for every dashboard table. The folder is git-ignored. The script opens the database read-only for a few seconds only. In Tableau, use **Connect → To a File → Text file**. Re-run the script after each pipeline run, then refresh the data sources.
+The script writes `dashboards/data/<table>.csv` for every Tableau dashboard table (the `reporting` tables; the monitoring tables are not exported, they are shown in Grafana). The folder is git-ignored. The script opens the database read-only for a few seconds only. In Tableau, use **Connect → To a File → Text file**. Re-run the script after each pipeline run, then refresh the data sources.
 
 The generation trends dashboard uses `rpt_generation_mix_daily` (about 1M rows) rather than `rpt_generation_daily` (3.7M rows, one per entity and day), so the file stays a manageable size.
 
@@ -82,25 +90,9 @@ Data: `rpt_generation_mix_daily`.
 - **Data completeness:** a line of share missing by `dte_date`. Spikes mean ONS has not completed the data yet.
 - **Filters:** date range on `dte_date`, plus `dsc_subsystem_name`, `dsc_state_name`, `dsc_fuel_type`, `dsc_plant_type` and `dsc_entity_category`.
 
-### 3. Pipeline health (`pipeline_health`)
+### 3. Pipeline health (`pipeline_health`): Grafana
 
-For: data engineering. Answers "did the last run work, where did it break, and what needs attention?"
-
-Data: `mon_pipeline_runs`, `mon_pipeline_issues` and `mon_alerts`, as three separate data sources. Use relationships or filter actions on `cod_run_id`.
-
-- **KPI tiles from the latest run** (`MAX(dtm_run_started)`):
-  - `dsc_run_status`;
-  - the number of critical alerts in `mon_alerts`;
-  - hours since the run started.
-- **Run history:** a bar per run (`dtm_run_started`) coloured by `dsc_run_status`, with tooltips showing `dsc_failed_step`, `dsc_failed_dbt_nodes` and `num_rows_loaded`.
-- **Alerts table:**
-  - Columns: `dtm_run_started`, `dsc_severity`, `dsc_alert_rule`, `dsc_alert_message`.
-  - Filter on `dsc_severity`.
-- **Issues of the selected run:**
-  - Columns: `mon_pipeline_issues.dsc_name`, `dsc_status`, `dsc_message`.
-  - Filter on `is_blocking` first.
-  - It's driven by a filter action from the run-history chart.
-- **Warning trend:** `num_failures` by `dtm_recorded` per `dsc_name`, with `dsc_status = 'warn'`. This shows warnings that grow over time.
+Pipeline health is a Grafana dashboard, not a Tableau workbook: it refreshes every minute, runs next to the pipeline, and run logs do not belong on a public site. See [grafana/](../grafana/docker-compose.yml) and the README section "Grafana dashboard".
 
 ### 4. Plant map (`plant_map`)
 

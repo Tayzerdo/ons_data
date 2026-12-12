@@ -1,16 +1,17 @@
 """
-Export the dashboard tables to CSV files for Tableau.
+Export the Tableau dashboard tables (reporting schema) to CSV files.
 
 Use this when Tableau cannot connect to DuckDB directly (no "Other Databases
-(JDBC)" connector, e.g. in a free edition). Every Tableau edition reads text
-files. See dashboards/README.md.
+(JDBC)" connector, e.g. Tableau Public). Every Tableau edition reads text
+files. Pipeline health is a Grafana dashboard, so the monitoring tables are
+not exported. See dashboards/README.md.
 
     python dashboards/export_for_tableau.py
 
 Writes dashboards/data/<table>.csv (git-ignored). The database is opened
 read-only, so it does not block anything else; re-run after each pipeline run
-and refresh the data sources in Tableau. Timestamps with a time zone (the run
-log) are converted to Brasília local time, like the rest of the data.
+and refresh the data sources in Tableau. Timestamps with a time zone are
+converted to Brasília local time, like the rest of the data.
 """
 
 import sys
@@ -26,14 +27,11 @@ from ingestion.db import DB_PATH  # noqa: E402
 OUTPUT_DIR = PROJECT_ROOT / "dashboards" / "data"
 LOCAL_TIME_ZONE = "America/Sao_Paulo"
 
-# The models of the dashboard exposures (models/exposures.yml)
+# The models of the Tableau dashboard exposures (models/exposures.yml)
 TABLES = [
     "reporting.rpt_generation_current",
     "reporting.rpt_generation_mix_daily",
     "reporting.rpt_plant_locations",
-    "monitoring.mon_pipeline_runs",
-    "monitoring.mon_pipeline_issues",
-    "monitoring.mon_alerts",
 ]
 
 

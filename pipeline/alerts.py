@@ -12,6 +12,9 @@ DAG), reads the alerts of that run and sends them to every notifier:
   configured (EMAIL_TO and SMTP_PASSWORD, see .env.example). Without them email
   is skipped, e.g. in CI.
 
+Then the monitoring tables are copied to Postgres for the Grafana dashboard
+(pipeline/monitoring_sync.py), when configured.
+
 A new channel is one more function in NOTIFIERS; it receives all the alerts of
 a run. A failing channel is logged and does not stop the others.
 
@@ -41,6 +44,7 @@ from email.message import EmailMessage
 from dotenv import dotenv_values, load_dotenv
 
 from ingestion.db import PROJECT_ROOT, get_connection
+from pipeline.monitoring_sync import sync_safely
 
 load_dotenv(PROJECT_ROOT / ".env")
 
@@ -216,6 +220,8 @@ def check_run(run_id: str) -> list[Alert]:
         send(alerts)
     else:
         logger.info("Run %s: no alerts", run_id)
+    # Copy the run log and alerts to the Grafana stack, when configured
+    sync_safely()
     return alerts
 
 

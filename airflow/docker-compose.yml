@@ -40,6 +40,9 @@ x-airflow-common: &airflow-common
     # Optional: host path of the alert email secrets file; the DAG mounts it
     # read-only into the check_alerts container only (see .env.example)
     ALERT_SECRETS_FILE: ${ALERT_SECRETS_FILE:-}
+    # Optional: Grafana monitoring sync from the check_alerts container (set
+    # MONITORING_DB_HOST in airflow/.env; the container reaches the host)
+    MONITORING_DB_HOST: ${MONITORING_DB_HOST:+host.docker.internal}
   volumes:
     - ./dags:/opt/airflow/dags
     - ./logs:/opt/airflow/logs

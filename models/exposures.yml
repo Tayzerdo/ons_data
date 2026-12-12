@@ -34,10 +34,15 @@ exposures:
   - name: pipeline_health
     label: Pipeline health
     type: dashboard
-    maturity: low
+    maturity: medium
+    url: http://localhost:3000/d/ons-pipeline
     description: >
-      Pipeline runs and their status, where failed runs broke (step or dbt
-      node), current alerts and warning history.
+      Grafana dashboard (grafana/dashboards/pipeline_monitoring.json): pipeline
+      runs and their status, step durations, rows loaded, dbt warnings and
+      errors, alerts, where failed runs broke (step or dbt node) and data
+      freshness. The monitoring tables are copied to the Grafana stack's
+      Postgres at the end of every run (pipeline/monitoring_sync.py); the URL
+      works while the stack runs locally.
     depends_on:
       - ref('mon_pipeline_runs')
       - ref('mon_pipeline_issues')

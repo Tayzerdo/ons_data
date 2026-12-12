@@ -18,7 +18,8 @@ The goal is to transform raw public data into reliable analytical datasets using
 - **MetricFlow** — semantic layer (dbt Semantic Layer metrics)
 - **Docker** — reproducible image of the whole pipeline ([Dockerfile](Dockerfile), [docker-compose.yml](docker-compose.yml))
 - **Airflow** — orchestration: a daily DAG that runs each pipeline step in the Docker image ([airflow/](airflow/dags/ons_pipeline.py))
-- **Tableau** — dashboards, declared as dbt exposures ([dashboards/](dashboards/README.md))
+- **Tableau Public** — generation dashboards, declared as dbt exposures ([dashboards/](dashboards/README.md))
+- **Grafana** — pipeline monitoring dashboard, fed from Postgres ([grafana/](grafana/docker-compose.yml))
 
 ---
 
@@ -185,6 +186,28 @@ Local runs read `.env` through python-dotenv. The `pipeline` service of `docker-
 
 ---
 
+### Grafana dashboard
+
+[grafana/docker-compose.yml](grafana/docker-compose.yml) runs Grafana and a small Postgres database with the dashboard **ons_data pipeline monitoring** ([grafana/dashboards/pipeline_monitoring.json](grafana/dashboards/pipeline_monitoring.json)):
+
+- **Health:** status of the last run, time since it ran, age of the latest ONS hour (red at the 72-hour `stale_data` threshold), alerts of the last run, failed runs in the time range, time since the last sync.
+- **Runs:** every run, colored by status, with duration, failed step or dbt nodes, rows loaded and dbt warnings / errors.
+- **Steps:** duration of each step per run, rows loaded per run.
+- **dbt:** warnings and errors per run, slowest dbt nodes of the last build.
+- **Alerts and issues:** the alerts (the same ones sent by email) and the steps or dbt nodes that broke, with their messages.
+
+```bash
+docker compose -f grafana/docker-compose.yml up -d     # Grafana on http://localhost:3000
+echo "MONITORING_DB_HOST=localhost" >> .env            # once: turn the sync on
+python -m pipeline.monitoring_sync                     # first copy, without waiting for a run
+```
+
+**Why Postgres.** Grafana re-runs its queries on every refresh, and DuckDB allows one process to open the file while another writes: Grafana reading the DuckDB file would block the pipeline, or fail during a run. So at the end of every run the alert check copies the monitoring tables (`mon_pipeline_runs`, the step and dbt run logs, `mon_pipeline_issues`, `mon_alerts`, data freshness) into Postgres, a few thousand rows replaced in one transaction ([pipeline/monitoring_sync.py](pipeline/monitoring_sync.py), with DuckDB's `postgres` extension). DuckDB stays the warehouse; Postgres only serves the dashboard.
+
+- **When it updates.** After every run: local, `docker compose run` and the Airflow `check_alerts` task (containers reach the database through `host.docker.internal`; for Airflow, also set `MONITORING_DB_HOST` in `airflow/.env`). A run in progress shows up when it ends. The dashboard refreshes every minute.
+- **Never fails a run.** With `MONITORING_DB_HOST` empty the sync is off; if the stack is down, the sync logs a warning and the run goes on. "Last sync" shows when the copy last worked.
+- **Provisioned as code.** The data source and the dashboard are files in `grafana/`, loaded at start-up; change the dashboard JSON in the repo, not in the UI. Anonymous visitors can view; sign in as `admin` / `admin` to explore. Ports are bound to localhost: a local setup.
+
 ## CI/CD
 
 GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on every pull request and push to `main`:
@@ -341,7 +364,7 @@ Two ways to use the data without knowing how the tables join:
 
 | Need | Use | Where |
 | ---- | --- | ----- |
-| Dashboards (Tableau): drag fields, no joins | `rpt_*` tables | `reporting` schema ([models/reporting/](models/reporting/)); connection guide, specs and exposures in [dashboards/](dashboards/README.md) |
+| Dashboards (Tableau Public): drag fields, no joins | `rpt_*` tables | `reporting` schema ([models/reporting/](models/reporting/)); CSV export, specs and exposures in [dashboards/](dashboards/README.md) |
 | Metric questions: "generation by fuel type and month" | semantic layer (MetricFlow) | [models/semantic/](models/semantic/) |
 
 ### Reporting tables (`reporting` schema)
@@ -452,8 +475,9 @@ ons_data/
 ├── docker/               # dbt profile used inside the Docker image
 ├── data/                 # local DuckDB database (not committed)
 ├── ingestion/            # Python ingestion (ONS S3 incremental loads; optional ANEEL/EPE locations)
-├── pipeline/             # pipeline runner (python -m pipeline), run log and alerts
-├── dashboards/           # Tableau guide and dashboard specs, CSV export for Tableau
+├── pipeline/             # pipeline runner (python -m pipeline), run log, alerts and Grafana sync
+├── dashboards/           # Tableau Public guide and dashboard specs, CSV export for Tableau
+├── grafana/              # Grafana + Postgres Compose stack, provisioned pipeline monitoring dashboard
 ├── macros/               # entity_key, clean_id, optional_source, generate_schema_name, dbt_run_log
 ├── models/
 │   ├── docs/             # doc blocks: overview page and shared column definitions
@@ -502,10 +526,10 @@ ons_data/
 - Docker image and Compose services for the pipeline and dbt docs, built and smoke-tested in CI.
 - Airflow orchestration: a daily DAG running each step in the Docker image, one pipeline run id per DAG run, retries counted by latest attempt, alerts checked at the end.
 - Operating stage of each generation entity, derived from its generation history (the ANEEL status and EPE phase do not separate it), with a capacity factor for plants in operation.
+- Grafana pipeline monitoring dashboard (runs, step durations, dbt results, alerts, data freshness), fed from Postgres after every run.
 
 ### Backlog
 
-- Pipeline monitoring dashboard in Grafana (runs, step durations, failures, alerts, data freshness), replacing the Tableau pipeline-health dashboard.
 - Build the Operations current, Generation trends and Plant map workbooks in Tableau Public from the CSV export ([dashboards/README.md](dashboards/README.md)), and add their Tableau Public URLs to the exposures.
 
 ## Project Goal

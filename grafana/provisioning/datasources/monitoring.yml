@@ -1,0 +1,18 @@
+# Postgres database filled by pipeline/monitoring_sync.py (schema monitoring)
+apiVersion: 1
+
+datasources:
+  - name: Pipeline monitoring
+    uid: ons-monitoring
+    type: grafana-postgresql-datasource
+    url: monitoring-db:5432
+    user: monitoring
+    secureJsonData:
+      password: monitoring
+    jsonData:
+      database: monitoring
+      sslmode: disable
+      postgresVersion: 1600
+      timescaledb: false
+    isDefault: true
+    editable: false
