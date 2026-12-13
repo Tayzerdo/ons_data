@@ -37,6 +37,13 @@ models:
           - accepted_values:
               arguments:
                 values: ['failed', 'unfinished', 'success with warnings', 'success']
+      - name: dsc_run_type
+        description: "{{ doc('col_dsc_run_type') }}"
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['pipeline', 'dbt only']
       - name: dsc_failed_step
         description: First step that failed or did not finish.
       - name: dsc_failed_dbt_nodes
@@ -61,10 +68,23 @@ models:
   - name: mon_pipeline_issues
     description: >
       Every pipeline step or dbt node that did not succeed, with its message,
-      newest first. Filter is_blocking to find where a run broke.
+      newest run first. Filter is_blocking to find where a run broke, and
+      dtm_run_started (not cod_run_id) to select runs by time.
     columns:
       - name: cod_run_id
         description: Pipeline run id; join to mon_pipeline_runs.
+      - name: dtm_run_started
+        description: >
+          Start of the run (mon_pipeline_runs). Filter runs by this column:
+          dbt-only run ids are UUIDs, so comparing ids does not follow time.
+        data_tests:
+          - not_null
+      - name: dsc_run_type
+        description: "{{ doc('col_dsc_run_type') }}"
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['pipeline', 'dbt only']
       - name: dsc_issue_source
         description: pipeline step or dbt node.
         data_tests:

@@ -1,6 +1,8 @@
 {#
     Grain: one pipeline run (run_id). A run of `python -m pipeline` has
-    ingestion steps and dbt nodes; a plain dbt command has only dbt nodes.
+    ingestion steps and dbt nodes; a plain dbt command has only dbt nodes
+    (dsc_run_type 'pipeline' or 'dbt only'; a dbt-only run's id is the dbt
+    invocation id, a UUID, so filter runs by dtm_run_started, not by id).
     dsc_failed_step and dsc_failed_dbt_nodes say where a failed run broke;
     mon_pipeline_issues has the error messages.
     A step or dbt node run more than once under the same run id (an Airflow
@@ -81,6 +83,10 @@ select
             or coalesce(dbt_nodes.num_dbt_warnings, 0) > 0 then 'success with warnings'
         else 'success'
     end as dsc_run_status,
+    case
+        when coalesce(steps.num_steps, 0) > 0 then 'pipeline'
+        else 'dbt only'
+    end as dsc_run_type,
     steps.dsc_failed_step,
     dbt_nodes.dsc_failed_dbt_nodes,
     coalesce(steps.num_steps, 0) as num_steps,

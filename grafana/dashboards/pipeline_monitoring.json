@@ -12,7 +12,7 @@
   "graphTooltip": 1,
   "refresh": "1m",
   "schemaVersion": 41,
-  "version": 1,
+  "version": 2,
   "time": {
     "from": "now-30d",
     "to": "now"
@@ -475,7 +475,7 @@
           "format": "table",
           "rawQuery": true,
           "editorMode": "code",
-          "rawSql": "SELECT dtm_run_started AS \"Started\", cod_run_id AS \"Run\", dsc_run_status AS \"Status\", extract(epoch FROM dtm_run_finished - dtm_run_started) AS \"Duration\", dsc_failed_step AS \"Failed step\", dsc_failed_dbt_nodes AS \"Failed dbt nodes\", num_rows_loaded AS \"Rows loaded\", num_dbt_nodes AS \"dbt nodes\", num_dbt_warnings AS \"dbt warnings\", num_dbt_errors AS \"dbt errors\" FROM monitoring.pipeline_runs WHERE $__timeFilter(dtm_run_started) ORDER BY dtm_run_started DESC"
+          "rawSql": "SELECT dtm_run_started AS \"Started\", cod_run_id AS \"Run\", dsc_run_type AS \"Type\", dsc_run_status AS \"Status\", extract(epoch FROM dtm_run_finished - dtm_run_started) AS \"Duration\", dsc_failed_step AS \"Failed step\", dsc_failed_dbt_nodes AS \"Failed dbt nodes\", num_rows_loaded AS \"Rows loaded\", num_dbt_nodes AS \"dbt nodes\", num_dbt_warnings AS \"dbt warnings\", num_dbt_errors AS \"dbt errors\" FROM monitoring.pipeline_runs WHERE $__timeFilter(dtm_run_started) ORDER BY dtm_run_started DESC"
         }
       ],
       "fieldConfig": {
@@ -957,7 +957,7 @@
           "format": "table",
           "rawQuery": true,
           "editorMode": "code",
-          "rawSql": "SELECT i.dtm_recorded AS \"Recorded\", i.dsc_issue_source AS \"Source\", i.dsc_name AS \"Name\", i.dsc_status AS \"Status\", i.dsc_message AS \"Message\" FROM monitoring.pipeline_issues AS i WHERE $__timeFilter(i.dtm_recorded) AND i.is_blocking ORDER BY i.dtm_recorded DESC"
+          "rawSql": "SELECT i.dtm_run_started AS \"Run started\", i.dsc_run_type AS \"Run type\", i.dsc_issue_source AS \"Source\", i.dsc_name AS \"Name\", i.dsc_status AS \"Status\", i.dsc_message AS \"Message\" FROM monitoring.pipeline_issues AS i WHERE $__timeFilter(i.dtm_run_started) AND i.is_blocking ORDER BY i.dtm_run_started DESC, i.dtm_recorded DESC"
         }
       ],
       "fieldConfig": {
