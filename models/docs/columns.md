@@ -150,3 +150,10 @@ True when the entity can still generate (stage Commissioning, Generating or
 Standby). Filter on it for capacity factors: inactive plants still report
 hours.
 {% enddocs %}
+
+{% docs col_dsc_run_type %}
+'pipeline' for a run of `python -m pipeline` (locally, in Docker or as an
+Airflow DAG run), which has ingestion steps and a time-based run id such as
+20261212T180448Z-342c68; 'dbt only' for a plain dbt command, whose run id is
+the dbt invocation id (a UUID).
+{% enddocs %}

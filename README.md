@@ -142,7 +142,7 @@ Steps of one `python -m pipeline` run (or one Airflow DAG run) share a run id (`
 
 ```sql
 -- Last runs and where they broke
-select cod_run_id, dsc_run_status, dsc_failed_step, dsc_failed_dbt_nodes
+select cod_run_id, dsc_run_type, dsc_run_status, dsc_failed_step, dsc_failed_dbt_nodes
 from monitoring.mon_pipeline_runs
 limit 10;
 
@@ -150,7 +150,18 @@ limit 10;
 select dsc_name, dsc_status, dsc_message
 from monitoring.mon_pipeline_issues
 where is_blocking and cod_run_id = '<run id>';
+
+-- Everything since a given run: filter by start time, not by id
+select dtm_run_started, cod_run_id, dsc_name, dsc_status, num_failures, dsc_message
+from monitoring.mon_pipeline_issues
+where dtm_run_started > (
+    select dtm_run_started from monitoring.mon_pipeline_runs where cod_run_id = '<run id>'
+)
+  and dsc_run_type = 'pipeline'
+order by dtm_run_started, is_blocking desc;
 ```
+
+`dsc_run_type` is `pipeline` for `python -m pipeline` runs (locally, in Docker or as an Airflow DAG run, with time-based ids such as `20261212T180448Z-342c68`) and `dbt only` for plain dbt commands, whose run id is the dbt invocation id (a UUID). Ids of the two types do not sort together by time, so select runs by `dtm_run_started` (in both `mon_pipeline_runs` and `mon_pipeline_issues`).
 
 ### Alerting
 
@@ -206,7 +217,7 @@ python -m pipeline.monitoring_sync                     # first copy, without wai
 
 - **When it updates.** After every run: local, `docker compose run` and the Airflow `check_alerts` task (containers reach the database through `host.docker.internal`; for Airflow, also set `MONITORING_DB_HOST` in `airflow/.env`). A run in progress shows up when it ends. The dashboard refreshes every minute.
 - **Never fails a run.** With `MONITORING_DB_HOST` empty the sync is off; if the stack is down, the sync logs a warning and the run goes on. "Last sync" shows when the copy last worked.
-- **Provisioned as code.** The data source and the dashboard are files in `grafana/`, loaded at start-up; change the dashboard JSON in the repo, not in the UI. Anonymous visitors can view; sign in as `admin` / `admin` to explore. Ports are bound to localhost: a local setup.
+- **Provisioned as code.** The data source and the dashboard are files in `grafana/`, loaded at start-up; change the dashboard JSON in the repo, not in the UI, then `docker compose -f grafana/docker-compose.yml restart grafana` (Grafana does not always notice a changed file on a Docker Desktop mount). Anonymous visitors can view; sign in as `admin` / `admin` to explore. Ports are bound to localhost: a local setup.
 
 ## CI/CD
 
