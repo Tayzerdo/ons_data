@@ -1,12 +1,11 @@
 # Not in the image: data, logs, build output and local environments.
-# data/, logs/ and dashboards/data/ are mounted at runtime (docker-compose.yml).
+# data/ and logs/ are mounted at runtime (docker-compose.yml).
 .git
 .github
 data
 logs
 target
 dbt_packages
-dashboards/data
 **/__pycache__
 **/*.pyc
 .venv

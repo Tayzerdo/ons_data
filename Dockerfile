@@ -1,6 +1,6 @@
 # Image of the ons_data pipeline: Python ingestion, dbt (DuckDB) and the
-# MetricFlow CLI. The DuckDB file, logs and Tableau exports are not in the
-# image: mount data/, logs/ and dashboards/data/ (see docker-compose.yml).
+# MetricFlow CLI. The DuckDB file and logs are not in the image: mount data/
+# and logs/ (see docker-compose.yml).
 FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -23,12 +23,12 @@ RUN dbt deps
 
 COPY . .
 
-# Run as a non-root user; data/, logs/ and dashboards/data/ are written at
+# Run as a non-root user; data/ and logs/ are written at
 # runtime (usually bind mounts).
 # /tmp/duckdb is DuckDB's spill directory (docker/profiles.yml); created here,
 # owned by app, so the named volume mounted on it inherits that owner.
 RUN useradd --create-home --uid 1000 app \
-    && mkdir -p data logs dashboards/data target /tmp/duckdb \
+    && mkdir -p data logs target /tmp/duckdb \
     && chown -R app:app /app /tmp/duckdb
 USER app
 

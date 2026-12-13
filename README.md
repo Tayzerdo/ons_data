@@ -18,7 +18,6 @@ The goal is to transform raw public data into reliable analytical datasets using
 - **MetricFlow** — semantic layer (dbt Semantic Layer metrics)
 - **Docker** — reproducible image of the whole pipeline ([Dockerfile](Dockerfile), [docker-compose.yml](docker-compose.yml))
 - **Airflow** — orchestration: a daily DAG that runs each pipeline step in the Docker image ([airflow/](airflow/dags/ons_pipeline.py))
-- **Tableau Public** — generation dashboards, declared as dbt exposures ([dashboards/](dashboards/README.md))
 - **Grafana** — pipeline monitoring dashboard, fed from Postgres ([grafana/](grafana/docker-compose.yml))
 
 ---
@@ -38,7 +37,7 @@ DuckDB raw            -> dbt snapshot (history of modalidade_usina)
 dbt staging -> intermediate -> marts -> reporting
       |
       v
-Analytics / Tableau
+Semantic layer (MetricFlow) and reporting tables
 
 Run log: every ingestion step and dbt node -> ops.* -> monitoring.* views
 ```
@@ -89,11 +88,10 @@ docker compose run --rm pipeline                             # whole pipeline
 docker compose run --rm pipeline python -m pipeline --skip-locations
 docker compose run --rm pipeline dbt build -s reporting      # any dbt command
 docker compose run --rm pipeline python -m pipeline.alerts
-docker compose run --rm pipeline python dashboards/export_for_tableau.py
 docker compose up docs                                       # dbt docs on http://localhost:8080
 ```
 
-`data/` (the DuckDB file), `logs/` and `dashboards/data/` (Tableau CSVs) are mounted from the project folder, so a container run and a local run use the same files. DuckDB allows one writing process, so don't run the pipeline in the container and locally at the same time, or while Tableau has a live connection.
+`data/` (the DuckDB file) and `logs/` are mounted from the project folder, so a container run and a local run use the same files. DuckDB allows one writing process, so don't run the pipeline in the container and locally at the same time.
 
 The image runs as a non-root user with uid 1000. On Linux, the mounted folders must be writable by that uid; Docker Desktop on macOS and Windows handles this automatically. The full build processes about 88M hourly rows. Inside the container DuckDB is capped at 6 GB (`DUCKDB_MEMORY_LIMIT`) with 2 dbt threads (`DBT_THREADS`), and spills to the named volume `duckdb_tmp` (`DUCKDB_TEMP_DIRECTORY`), so it leaves headroom in a Docker Desktop VM of 8 GB (a full build takes about 7 minutes on a Mac). A 4 GB cap was too tight: DuckDB failed with "Corrupt temporary file" while spilling heavily. Without the cap it would take 80% of the VM and spill to the mounted `data/` folder, which is slow on macOS. On a Mac, a run in the container is slower than a local run, because Docker Desktop runs Linux in a VM; Docker is for reproducibility, CI and deployment, and local runs stay the fastest way to develop.
 
@@ -375,12 +373,12 @@ Two ways to use the data without knowing how the tables join:
 
 | Need | Use | Where |
 | ---- | --- | ----- |
-| Dashboards (Tableau Public): drag fields, no joins | `rpt_*` tables | `reporting` schema ([models/reporting/](models/reporting/)); CSV export, specs and exposures in [dashboards/](dashboards/README.md) |
+| BI tools and ad hoc analysis: every attribute on one table, no joins | `rpt_*` tables | `reporting` schema ([models/reporting/](models/reporting/)) |
 | Metric questions: "generation by fuel type and month" | semantic layer (MetricFlow) | [models/semantic/](models/semantic/) |
 
 ### Reporting tables (`reporting` schema)
 
-Wide tables with every attribute pre-joined (plant name and type, fuel, operational modality, entity category, subsystem, state, ANEEL status, authorized power). They share `cod_generation_entity_key`, so in Tableau `rpt_plant_locations` relates to the other two for maps.
+Wide tables with every attribute pre-joined (plant name and type, fuel, operational modality, entity category, subsystem, state, ANEEL status, authorized power). They share `cod_generation_entity_key`, so `rpt_plant_locations` joins to the other two for maps.
 
 | Table | Grain | For |
 | ----- | ----- | --- |
@@ -487,7 +485,6 @@ ons_data/
 ├── data/                 # local DuckDB database (not committed)
 ├── ingestion/            # Python ingestion (ONS S3 incremental loads; optional ANEEL/EPE locations)
 ├── pipeline/             # pipeline runner (python -m pipeline), run log, alerts and Grafana sync
-├── dashboards/           # Tableau Public guide and dashboard specs, CSV export for Tableau
 ├── grafana/              # Grafana + Postgres Compose stack, provisioned pipeline monitoring dashboard
 ├── macros/               # entity_key, clean_id, optional_source, generate_schema_name, dbt_run_log
 ├── models/
@@ -533,15 +530,10 @@ ons_data/
 - Data model review: entity-level SCD2 attributes, one "current" definition, daily calendar, documented design decisions.
 - Semantic layer review: capacity factor, saved queries, and a CI check that metric values match the marts.
 - Alerting on failed or unfinished runs, new dbt warnings and stale data (log, `logs/alerts.jsonl` and email).
-- Dashboards declared as dbt exposures, with Tableau connection paths (JDBC or CSV export) and a spec per dashboard.
 - Docker image and Compose services for the pipeline and dbt docs, built and smoke-tested in CI.
 - Airflow orchestration: a daily DAG running each step in the Docker image, one pipeline run id per DAG run, retries counted by latest attempt, alerts checked at the end.
 - Operating stage of each generation entity, derived from its generation history (the ANEEL status and EPE phase do not separate it), with a capacity factor for plants in operation.
-- Grafana pipeline monitoring dashboard (runs, step durations, dbt results, alerts, data freshness), fed from Postgres after every run.
-
-### Backlog
-
-- Build the Operations current, Generation trends and Plant map workbooks in Tableau Public from the CSV export ([dashboards/README.md](dashboards/README.md)), and add their Tableau Public URLs to the exposures.
+- Grafana pipeline monitoring dashboard (runs, step durations, dbt results, alerts, data freshness), fed from Postgres after every run and declared as a dbt exposure.
 
 ## Project Goal
 

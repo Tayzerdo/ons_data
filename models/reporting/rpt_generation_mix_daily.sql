@@ -1,9 +1,9 @@
 {#
     Grain: one day x fuel type x plant type x subsystem x state x entity category.
 
-    Daily generation mix for dashboards: rpt_generation_daily summed over
-    generation entities, about a third of its rows, small enough to export to a
-    file for any Tableau edition (dashboards/export_for_tableau.py).
+    Daily generation mix: rpt_generation_daily summed over generation entities,
+    about a third of its rows, for consumers that slice by attributes rather
+    than by entity.
 
     Every measure is additive, so it can be summed to any level in the BI tool.
     Ratios are computed there from the sums, never averaged:

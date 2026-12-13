@@ -40,12 +40,11 @@ SECRETS_TARGET = "/run/secrets/alert_email.env"
 # Grafana monitoring Postgres, as seen from a container (empty: no sync)
 MONITORING_DB_HOST = os.environ.get("MONITORING_DB_HOST", "").strip()
 
-# Same mounts as the repo's docker-compose.yml: the DuckDB file, logs and
-# Tableau CSVs on the host, and DuckDB's spill directory on a named volume
+# Same mounts as the repo's docker-compose.yml: the DuckDB file and logs on the
+# host, and DuckDB's spill directory on a named volume
 MOUNTS = [
     Mount(source=f"{HOST_DIR}/data", target="/app/data", type="bind"),
     Mount(source=f"{HOST_DIR}/logs", target="/app/logs", type="bind"),
-    Mount(source=f"{HOST_DIR}/dashboards/data", target="/app/dashboards/data", type="bind"),
     Mount(source=TMP_VOLUME, target="/tmp/duckdb", type="volume"),
 ]
 
