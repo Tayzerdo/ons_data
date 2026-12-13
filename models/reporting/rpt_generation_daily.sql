@@ -1,7 +1,7 @@
 {#
     Grain: one generation entity per day.
 
-    Wide, pre-joined table for BI tools (Tableau): every attribute needed to
+    Wide, pre-joined table for BI tools and analysts: every attribute needed to
     slice daily generation is on the row, so no joins are required. For other
     granularities or custom metrics use the star schema or the semantic layer
     (models/semantic).

@@ -100,7 +100,7 @@ models:
 
   - name: rpt_generation_mix_daily
     description: >
-      Daily generation mix for dashboards. Grain: one day x fuel type x plant
+      Daily generation mix. Grain: one day x fuel type x plant
       type x subsystem x state x entity category (rpt_generation_daily summed
       over generation entities). All measures are additive: compute ratios in
       the BI tool from the sums, e.g. capacity factor =

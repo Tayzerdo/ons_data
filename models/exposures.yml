@@ -1,36 +1,8 @@
-# Exposures: the dashboards built on this project (Tableau). They put each
-# dashboard in the dbt lineage graph, so dbt docs shows which models feed it and
-# `dbt build -s +exposure:<name>` rebuilds and tests everything a dashboard uses.
-# Build guide and specs: dashboards/README.md. Add each url once the workbook is
-# published.
+# Exposures: what consumes this project. They put each consumer in the dbt
+# lineage graph, so dbt docs shows which models feed it and
+# `dbt build -s +exposure:<name>` rebuilds and tests everything it uses.
 
 exposures:
-  - name: operations_current
-    label: Operations - current generation
-    type: dashboard
-    maturity: low
-    description: >
-      For operations: every generation entity at its last reported hour, with MW,
-      load factor, whether it reported the latest published hour and whether it
-      is generating; entities lagging behind and the latest published hour.
-    depends_on:
-      - ref('rpt_generation_current')
-      - ref('rpt_plant_locations')
-    owner:
-      name: Tayzer
-
-  - name: generation_trends
-    label: Generation trends
-    type: dashboard
-    maturity: low
-    description: >
-      Daily, weekly and monthly generation mix by fuel type, plant type,
-      subsystem and state, with capacity factor and data completeness.
-    depends_on:
-      - ref('rpt_generation_mix_daily')
-    owner:
-      name: Tayzer
-
   - name: pipeline_health
     label: Pipeline health
     type: dashboard
@@ -50,15 +22,3 @@ exposures:
     owner:
       name: Tayzer
 
-  - name: plant_map
-    label: Plant map
-    type: dashboard
-    maturity: low
-    description: >
-      Generation entities on a map (plant coordinates, or state when unknown)
-      with plant type, fuel, authorized power, ANEEL status and whether they are
-      currently reporting.
-    depends_on:
-      - ref('rpt_plant_locations')
-    owner:
-      name: Tayzer
