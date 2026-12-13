@@ -1,0 +1,12 @@
+# Dashboards from grafana/dashboards (JSON, edited in the repo)
+apiVersion: 1
+
+providers:
+  - name: ons_data
+    folder: ons_data
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards

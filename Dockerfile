@@ -32,6 +32,9 @@ RUN useradd --create-home --uid 1000 app \
     && chown -R app:app /app /tmp/duckdb
 USER app
 
+# DuckDB's postgres extension, for the Grafana monitoring sync (pipeline/monitoring_sync.py)
+RUN python -c "import duckdb; duckdb.sql('INSTALL postgres')"
+
 # Default: the whole pipeline (ingestion, dbt build, alert check).
 # Any other command: docker compose run --rm pipeline <command>
 CMD ["python", "-m", "pipeline"]
