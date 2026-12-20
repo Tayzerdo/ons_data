@@ -35,3 +35,37 @@ seeds:
         data_tests:
           - unique
           - not_null
+
+  - name: brazil_state_centroids
+    description: >
+      Approximate geographic center of each Brazilian state (27 units,
+      WGS 84, two decimals). The map point for generation entities without a
+      plant coordinate (aggregated groups and unlocated plants), which are
+      placed by state.
+    config:
+      column_types:
+        id_state: varchar
+        val_latitude: double
+        val_longitude: double
+    columns:
+      - name: id_state
+        description: "{{ doc('col_id_state') }}"
+        data_tests:
+          - unique
+          - not_null
+      - name: val_latitude
+        description: "{{ doc('col_val_latitude') }}"
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: -34
+                max_value: 6
+      - name: val_longitude
+        description: "{{ doc('col_val_longitude') }}"
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: -74
+                max_value: -34

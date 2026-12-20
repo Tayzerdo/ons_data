@@ -1,11 +1,11 @@
 """
-Copy the monitoring tables to Postgres, for the Grafana dashboard.
+Copy the monitoring tables and the current generation to Postgres, for Grafana.
 
 DuckDB allows one process to open the database file while another writes, so
 Grafana cannot query it while the pipeline runs. After every run (in the alert
-check, pipeline/alerts.py) the small monitoring tables are copied to the
-Postgres database of the Grafana stack (grafana/docker-compose.yml), which
-Grafana reads at any time:
+check, pipeline/alerts.py) a few small tables are copied to the Postgres
+database of the Grafana stack (grafana/docker-compose.yml), which Grafana reads
+at any time:
 
     monitoring.pipeline_runs     monitoring.mon_pipeline_runs (one row per run)
     monitoring.pipeline_steps    monitoring.stg_ops_pipeline_runs (step executions)
@@ -13,6 +13,8 @@ Grafana reads at any time:
     monitoring.pipeline_issues   monitoring.mon_pipeline_issues
     monitoring.alerts            monitoring.mon_alerts
     monitoring.data_freshness    latest generation hour and sync time (one row)
+    reporting.generation_current_map  reporting.rpt_generation_current_map
+                                      (skipped when the location chain is not built)
 
 Each table is replaced in one transaction, so Grafana never sees a half copy.
 The copy uses DuckDB's postgres extension (no Python driver).
@@ -37,25 +39,44 @@ load_dotenv(PROJECT_ROOT / ".env")
 
 logger = logging.getLogger("monitoring_sync")
 
-PG_SCHEMA = "monitoring"
-
-# Postgres table -> query on the DuckDB database
+# Postgres schema.table -> query on the DuckDB database
 TABLES = {
-    "pipeline_runs": "SELECT * FROM monitoring.mon_pipeline_runs",
-    "pipeline_steps": "SELECT * FROM monitoring.stg_ops_pipeline_runs",
-    "dbt_results": "SELECT * FROM monitoring.stg_ops_dbt_results",
-    "pipeline_issues": "SELECT * FROM monitoring.mon_pipeline_issues",
-    "alerts": "SELECT * FROM monitoring.mon_alerts",
+    "monitoring.pipeline_runs": "SELECT * FROM monitoring.mon_pipeline_runs",
+    "monitoring.pipeline_steps": "SELECT * FROM monitoring.stg_ops_pipeline_runs",
+    "monitoring.dbt_results": "SELECT * FROM monitoring.stg_ops_dbt_results",
+    "monitoring.pipeline_issues": "SELECT * FROM monitoring.mon_pipeline_issues",
+    "monitoring.alerts": "SELECT * FROM monitoring.mon_alerts",
     # Generation hours are Brasília local time without a time zone (as published);
     # rpt_generation_current holds the latest one in a small table
-    "data_freshness": """
+    "monitoring.data_freshness": """
         SELECT
             max(dtm_latest_hour) AS dtm_latest_generation_hour,
             timezone('America/Sao_Paulo', max(dtm_latest_hour)) AS dtm_latest_generation_utc,
             now() AS dtm_synced
         FROM reporting.rpt_generation_current
     """,
+    "reporting.generation_current_map": "SELECT * FROM reporting.rpt_generation_current_map",
 }
+
+# Built by the optional location chain (tag plant_location): copied when present
+OPTIONAL_SOURCES = {
+    "reporting.generation_current_map": ("reporting", "rpt_generation_current_map"),
+}
+
+
+def tables_to_copy(conn) -> dict[str, str]:
+    """TABLES without the optional ones whose DuckDB source is not built."""
+
+    tables = dict(TABLES)
+    for table, (schema, name) in OPTIONAL_SOURCES.items():
+        exists = conn.execute(
+            "SELECT count(*) FROM duckdb_tables() WHERE schema_name = ? AND table_name = ?",
+            [schema, name],
+        ).fetchone()[0]
+        if not exists:
+            logger.info("Skipping %s: %s.%s is not built", table, schema, name)
+            del tables[table]
+    return tables
 
 
 def connection_string() -> str | None:
@@ -76,7 +97,7 @@ def connection_string() -> str | None:
 
 
 def sync() -> bool:
-    """Copy the monitoring tables to Postgres. Returns True when copied."""
+    """Copy the tables to Postgres. Returns True when copied."""
 
     dsn = connection_string()
     if dsn is None:
@@ -91,16 +112,18 @@ def sync() -> bool:
         # ATTACH takes no parameters: quote the connection string as a literal
         literal = dsn.replace("'", "''")
         conn.execute(f"ATTACH '{literal}' AS pg (TYPE postgres)")
-        conn.execute(f"CREATE SCHEMA IF NOT EXISTS pg.{PG_SCHEMA}")
+        tables = tables_to_copy(conn)
+        for schema in sorted({table.split(".")[0] for table in tables}):
+            conn.execute(f"CREATE SCHEMA IF NOT EXISTS pg.{schema}")
         conn.execute("BEGIN TRANSACTION")
-        for table, query in TABLES.items():
-            conn.execute(f"DROP TABLE IF EXISTS pg.{PG_SCHEMA}.{table}")
-            conn.execute(f"CREATE TABLE pg.{PG_SCHEMA}.{table} AS {query}")
+        for table, query in tables.items():
+            conn.execute(f"DROP TABLE IF EXISTS pg.{table}")
+            conn.execute(f"CREATE TABLE pg.{table} AS {query}")
         conn.execute("COMMIT")
     finally:
         conn.close()
     seconds = (datetime.now(UTC) - started).total_seconds()
-    logger.info("Monitoring tables copied to Postgres in %.1fs", seconds)
+    logger.info("%d tables copied to Postgres in %.1fs", len(tables), seconds)
     return True
 
 
@@ -120,7 +143,7 @@ def main() -> int:
         print("Monitoring sync not configured: set MONITORING_DB_HOST (see .env.example).")
         return 1
     sync()
-    print("Monitoring tables copied to Postgres.")
+    print("Tables copied to Postgres.")
     return 0
 
 

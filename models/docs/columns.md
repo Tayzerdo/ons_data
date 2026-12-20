@@ -116,6 +116,14 @@ True when the source value is empty. The ONS dictionary says it should never be;
 True when the value is negative. The ONS dictionary says it should never be; the row is kept and flagged.
 {% enddocs %}
 
+{% docs col_is_current_hour %}
+True for the rows of the latest hour published by ONS: the current state that
+operations follows (e.g. if yesterday is published until 12:00, the 12:00 rows).
+It is the system's latest hour, not the wall clock. ONS publishes the latest day
+in parts, so an entity whose latest hour is not out yet has no current row: use
+rpt_generation_current for each entity's last reported hour.
+{% enddocs %}
+
 {# ------------------------------------------------------------- location -- #}
 
 {% docs col_val_latitude %}

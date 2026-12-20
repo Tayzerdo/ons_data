@@ -49,6 +49,10 @@ models:
           Current authorized power (MW, maximum across the plant's records) of the
           matched production plant: the capacity used by the capacity_factor metric.
           NULL for aggregated entities and unmatched plants.
+      - name: is_current_hour
+        description: "{{ doc('col_is_current_hour') }}"
+        data_tests:
+          - not_null
 
   - name: fct_power_generation_daily
     description: >
@@ -98,6 +102,13 @@ models:
         description: Hours with a record but no value.
       - name: num_hours_negative
         description: Hours with a negative value.
+      - name: is_current_day
+        description: >
+          True for the day of the latest hour published by ONS (the system's
+          latest day, not today's date). That day is usually partial: see
+          num_hours_reported.
+        data_tests:
+          - not_null
 
   - name: dim_generation_entity
     description: >

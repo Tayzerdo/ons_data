@@ -329,3 +329,74 @@ models:
         description: >
           val_generation_mw / authorized power, for matched plants. 1 means
           running at full authorized power.
+
+  - name: rpt_generation_current_map
+    description: >
+      Current generation on a map: rpt_generation_current (each entity active in
+      the last 7 days of published data, at its last reported hour) with a map
+      point for every entity. Plants with a coordinate (ANEEL SIGA or EPE
+      WebMap) use it; the others use the center of their state. Feeds the
+      Grafana generation dashboard. Grain: one generation entity. Part of the
+      optional location chain (tag plant_location).
+    data_tests:
+      - dbt_utils.equal_rowcount:
+          arguments:
+            compare_model: ref('rpt_generation_current')
+    columns:
+      - name: dtm_last_reported_hour
+        description: Last hour this entity reported (Brasília local time).
+      - name: dtm_latest_hour
+        description: Latest hour published by ONS for any entity.
+      - name: is_last_hour_reported
+        description: True when the entity reported at the latest published hour.
+      - name: num_hours_behind
+        description: Hours between the entity's last reported hour and the latest published hour.
+      - name: cod_generation_entity_key
+        description: "{{ doc('col_cod_generation_entity_key') }}"
+        data_tests:
+          - unique
+          - not_null
+      - name: dsc_plant_name
+        description: "{{ doc('col_dsc_plant_name') }}"
+      - name: dsc_plant_type
+        description: "{{ doc('col_dsc_plant_type') }}"
+      - name: dsc_fuel_type
+        description: "{{ doc('col_dsc_fuel_type') }}"
+      - name: dsc_entity_category
+        description: "{{ doc('col_dsc_entity_category') }}"
+      - name: is_aggregated_entity
+        description: "{{ doc('col_is_aggregated_entity') }}"
+      - name: dsc_subsystem_name
+        description: "{{ doc('col_dsc_subsystem_name') }}"
+      - name: id_state
+        description: "{{ doc('col_id_state') }}"
+      - name: dsc_operating_stage
+        description: "{{ doc('col_dsc_operating_stage') }}"
+      - name: is_in_operation
+        description: "{{ doc('col_is_in_operation') }}"
+      - name: val_generation_mw
+        description: Generation at the last reported hour (MWmed). The map colors by it.
+      - name: val_authorized_power_mw
+        description: Current authorized power of the matched production plant (MW).
+      - name: val_load_factor
+        description: val_generation_mw / val_authorized_power_mw. NULL without an authorized power.
+      - name: is_generating
+        description: True when generation at the last reported hour is above zero.
+      - name: val_latitude
+        description: >
+          Map latitude: the plant coordinate, or the state center when
+          dsc_location_precision = 'State'. {{ doc('col_val_latitude') }}
+        data_tests:
+          - not_null
+      - name: val_longitude
+        description: >
+          Map longitude: the plant coordinate, or the state center when
+          dsc_location_precision = 'State'. {{ doc('col_val_longitude') }}
+        data_tests:
+          - not_null
+      - name: dsc_location_precision
+        description: "'Coordinate' (plant location) or 'State' (center of the state)."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Coordinate', 'State']

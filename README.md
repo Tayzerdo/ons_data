@@ -195,9 +195,11 @@ Local runs read `.env` through python-dotenv. The `pipeline` service of `docker-
 
 ---
 
-### Grafana dashboard
+### Grafana dashboards
 
-[grafana/docker-compose.yml](grafana/docker-compose.yml) runs Grafana and a small Postgres database with the dashboard **ons_data pipeline monitoring** ([grafana/dashboards/pipeline_monitoring.json](grafana/dashboards/pipeline_monitoring.json)):
+[grafana/docker-compose.yml](grafana/docker-compose.yml) runs Grafana and a small Postgres database with two dashboards.
+
+**ons_data pipeline monitoring** ([grafana/dashboards/pipeline_monitoring.json](grafana/dashboards/pipeline_monitoring.json), http://localhost:3000/d/ons-pipeline), the health of the process:
 
 - **Health:** status of the last run, time since it ran, age of the latest ONS hour (red at the 72-hour `stale_data` threshold), alerts of the last run, failed runs in the time range, time since the last sync.
 - **Runs:** every run, colored by status, with duration, failed step or dbt nodes, rows loaded and dbt warnings / errors.
@@ -205,17 +207,24 @@ Local runs read `.env` through python-dotenv. The `pipeline` service of `docker-
 - **dbt:** warnings and errors per run, slowest dbt nodes of the last build.
 - **Alerts and issues:** the alerts (the same ones sent by email) and the steps or dbt nodes that broke, with their messages.
 
+**ons_data current generation** ([grafana/dashboards/generation_current.json](grafana/dashboards/generation_current.json), http://localhost:3000/d/ons-generation), the current state of the data for operations, from `rpt_generation_current_map`:
+
+- **Current state:** the latest hour published by ONS, total MW at that hour, how many entities are published for it (ONS publishes the latest day in parts) and the time of the last sync.
+- **Generation map:** one point per generation entity, colored and sized by its MW: grey under 1 MW, then green (1–50, 50–200), yellow (200–1,000), orange (1,000–5,000) and red (5,000+). Plants without a coordinate sit at the center of their state.
+- **By fuel type and table:** MW per fuel type, and every entity with its MW, load factor, last reported hour and hours behind.
+- **Entities switch:** *Latest hour only* (default, the current state) or *All active entities* (each entity active in the last 7 days at its last reported hour).
+
 ```bash
 docker compose -f grafana/docker-compose.yml up -d     # Grafana on http://localhost:3000
 echo "MONITORING_DB_HOST=localhost" >> .env            # once: turn the sync on
 python -m pipeline.monitoring_sync                     # first copy, without waiting for a run
 ```
 
-**Why Postgres.** Grafana re-runs its queries on every refresh, and DuckDB allows one process to open the file while another writes: Grafana reading the DuckDB file would block the pipeline, or fail during a run. So at the end of every run the alert check copies the monitoring tables (`mon_pipeline_runs`, the step and dbt run logs, `mon_pipeline_issues`, `mon_alerts`, data freshness) into Postgres, a few thousand rows replaced in one transaction ([pipeline/monitoring_sync.py](pipeline/monitoring_sync.py), with DuckDB's `postgres` extension). DuckDB stays the warehouse; Postgres only serves the dashboard.
+**Why Postgres.** Grafana re-runs its queries on every refresh, and DuckDB allows one process to open the file while another writes: Grafana reading the DuckDB file would block the pipeline, or fail during a run. So at the end of every run the alert check copies the monitoring tables (`mon_pipeline_runs`, the step and dbt run logs, `mon_pipeline_issues`, `mon_alerts`, data freshness) into the Postgres schema `monitoring` and `rpt_generation_current_map` into `reporting`, a few thousand rows replaced in one transaction ([pipeline/monitoring_sync.py](pipeline/monitoring_sync.py), with DuckDB's `postgres` extension). DuckDB stays the warehouse; Postgres only serves the dashboard.
 
 - **When it updates.** After every run: local, `docker compose run` and the Airflow `check_alerts` task (containers reach the database through `host.docker.internal`; for Airflow, also set `MONITORING_DB_HOST` in `airflow/.env`). A run in progress shows up when it ends. The dashboard refreshes every minute.
 - **Never fails a run.** With `MONITORING_DB_HOST` empty the sync is off; if the stack is down, the sync logs a warning and the run goes on. "Last sync" shows when the copy last worked.
-- **Provisioned as code.** The data source and the dashboard are files in `grafana/`, loaded at start-up; change the dashboard JSON in the repo, not in the UI, then `docker compose -f grafana/docker-compose.yml restart grafana` (Grafana does not always notice a changed file on a Docker Desktop mount). Anonymous visitors can view; sign in as `admin` / `admin` to explore. Ports are bound to localhost: a local setup.
+- **Provisioned as code.** The data source and the dashboards are files in `grafana/`, loaded at start-up; change a dashboard's JSON in the repo, not in the UI, then `docker compose -f grafana/docker-compose.yml restart grafana` (Grafana does not always notice a changed file on a Docker Desktop mount). Anonymous visitors can view; sign in as `admin` / `admin` to explore. Ports are bound to localhost: a local setup.
 
 ## CI/CD
 
@@ -290,7 +299,7 @@ These aggregated entities have no plant-by-plant counterpart in `modalidade_usin
 | - | -------- | --- |
 | 1 | SCD2 versions only on analytical attributes (ids, plant type, fuel, operational modality, subsystem, state). The plant name is type 1: the latest name on every version. | 271 of 279 former versions were plant renames only (e.g. 'jorge lacerda iv' -> 'jorge lacerda c' -> 'u.jlacerda c'); every remaining version is a real change. |
 | 2 | The generation dimension is `dim_generation_entity`. | A generation entity is not always a plant (clusters, small-plant groups, MMGD); the name matches the key `cod_generation_entity_key`. |
-| 3 | One definition of "current": `rpt_generation_current` (every entity at its last reported hour). The entity-level flag `is_last_hour_reported` (on `dim_generation_entity`, the reporting tables and the semantic layer) selects the entities currently reporting; `is_generating` adds MW > 0. | The former `fct_power_generation_current` (only entities at the single latest hour) gave a second, conflicting definition. Entity-level, so filtering the fact keeps the whole history of active entities. |
+| 3 | One definition of "current": the latest hour published by ONS (not the wall clock). `rpt_generation_current` holds every entity at its last reported hour; the entity-level flag `is_last_hour_reported` (on `dim_generation_entity`, the reporting tables and the semantic layer) selects the entities that reported that hour; `is_generating` adds MW > 0. On the facts, `is_current_hour` / `is_current_day` mark the rows of that hour / day: an entity has a current row exactly when its `is_last_hour_reported` is true. | The former `fct_power_generation_current` table (only entities at the single latest hour) gave a second, conflicting definition. Entity-level, so filtering the fact keeps the whole history of active entities; the row-level fact flags give the current state without a separate table, and are recomputed on every (full) rebuild. |
 | 4 | `dim_production_plants` keeps the full registry with `has_generation_data`. | Of 6,057 plants only 549 have their own generation series: ONS reports small Tipo II-C / Tipo III plants only inside aggregated entities and does not publish group membership. The registry is still useful for plant counts and authorized power. |
 | 5 | Daily calendar `dim_date`, derived from `dim_time`. | Daily tables join one calendar instead of computing their own date columns; hourly and daily calendars share one definition. |
 | 6 | Plant attributes (authorized power, ANEEL status) are type 1. | History of `modalidade_usina` exists only from the first snapshot (December 2026), so an SCD2 plant dimension would add no earlier history. Capacity factors use the current authorized power. |
@@ -303,10 +312,11 @@ These aggregated entities have no plant-by-plant counterpart in `modalidade_usin
 - `cod_generation_entity_version_key` → `dim_generation_entity`
 - `cod_generation_entity_key`
 - `val_power_generation` (MWmed), `is_val_power_generation_missing`, `is_val_power_generation_negative`
+- `is_current_hour`: the row is at the latest hour published by ONS, the current state operations follows (e.g. if yesterday is published until 12:00, the 12:00 rows)
 
 Join the dimension on **`cod_generation_entity_version_key`**. Joining on `cod_generation_entity_key` alone duplicates the rows of entities that have more than one version.
 
-`fct_power_generation_daily` aggregates the fact to one generation entity per day (MWh, average and peak MW, hours reported / missing). It is the single definition of daily generation, used by `rpt_generation_daily`; join `dim_date` on `dte_date`.
+`fct_power_generation_daily` aggregates the fact to one generation entity per day (MWh, average and peak MW, hours reported / missing). It is the single definition of daily generation, used by `rpt_generation_daily`; join `dim_date` on `dte_date`. `is_current_day` marks the day of the latest published hour, usually partial (see `num_hours_reported`).
 
 ### Dimension: `dim_generation_entity` (SCD type 2)
 
@@ -386,6 +396,7 @@ Wide tables with every attribute pre-joined (plant name and type, fuel, operatio
 | `rpt_generation_mix_daily` | day × fuel type × plant type × subsystem × state × entity category (~1M rows) | dashboards: the daily generation mix with additive measures only (MWh, capacity factor numerator and denominator, entities, hours reported / missing), small enough to export to a file |
 | `rpt_generation_current` | generation entity that reported in the last 7 days | operations: MW and load factor at each entity's last reported hour, whether that is the latest published hour (`is_last_hour_reported`), how many hours it lags (`num_hours_behind`) and whether it is producing (`is_generating`) |
 | `rpt_plant_locations` | generation entity (current version) | maps: coordinates of individual plants (ANEEL SIGA / EPE WebMap); others, including aggregated groups, placed by state (`dsc_location_precision`); operating stage |
+| `rpt_generation_current_map` | generation entity of `rpt_generation_current` | the current-generation map: `rpt_generation_current` with a point for every entity, the plant coordinate or the center of its state (seed `brazil_state_centroids`); feeds the Grafana current generation dashboard |
 
 Notes:
 
@@ -393,7 +404,7 @@ Notes:
 - Compute ratios in the BI tool from sums, e.g. capacity factor = `SUM(val_plant_generation_mwh) / SUM(val_capacity_mwh)` on `rpt_generation_mix_daily`, never as an average of row-level ratios.
 - ONS publishes the latest day in parts (e.g. 243 of 692 entities first). `rpt_generation_current` keeps entities that have not reported the latest hour yet, flagged with `is_last_hour_reported = false` and `num_hours_behind`, instead of dropping them. Active, producing entities: `is_last_hour_reported and is_generating`. "Latest" is the latest hour published by ONS, not the wall clock.
 - Plant attributes (ANEEL status, authorized power) and the operating stage (`dsc_operating_stage`, `is_in_operation`, in `rpt_generation_current` and `rpt_plant_locations`) are current values.
-- `rpt_plant_locations` is part of the optional location chain (`--exclude tag:plant_location` skips it).
+- `rpt_plant_locations` and `rpt_generation_current_map` are part of the optional location chain (`--exclude tag:plant_location` skips them; the sync then skips the map table).
 
 ### Semantic layer
 
@@ -428,6 +439,7 @@ Saved queries ([_saved_queries.yml](models/semantic/_saved_queries.yml)) define 
 | `daily_generation_by_subsystem` | energy and average MW per day and subsystem |
 | `monthly_generation_by_fuel_type` | generation mix and capacity factor (all plants and plants in operation) per month |
 | `daily_data_completeness` | records, missing values and reporting entities per day |
+| `current_generation_by_subsystem` | MW and reporting entities per subsystem at the latest published hour (`generation_observation__is_current_hour`) |
 
 ```bash
 pip install -r requirements-dev.txt     # includes dbt-metricflow
@@ -485,7 +497,7 @@ ons_data/
 ├── data/                 # local DuckDB database (not committed)
 ├── ingestion/            # Python ingestion (ONS S3 incremental loads; optional ANEEL/EPE locations)
 ├── pipeline/             # pipeline runner (python -m pipeline), run log, alerts and Grafana sync
-├── grafana/              # Grafana + Postgres Compose stack, provisioned pipeline monitoring dashboard
+├── grafana/              # Grafana + Postgres Compose stack, provisioned pipeline monitoring and current generation dashboards
 ├── macros/               # entity_key, clean_id, optional_source, generate_schema_name, dbt_run_log
 ├── models/
 │   ├── docs/             # doc blocks: overview page and shared column definitions
@@ -496,7 +508,7 @@ ons_data/
 │   ├── semantic/         # semantic models and metrics (MetricFlow)
 │   ├── monitoring/       # pipeline run history and alert rules (mon_pipeline_runs, mon_pipeline_issues, mon_alerts)
 │   └── data_quality/
-├── seeds/                # aneel_status, ons_operational_modalities
+├── seeds/                # aneel_status, ons_operational_modalities, brazil_state_centroids
 ├── snapshots/            # snp_modalidade_usina
 ├── tests/                # singular data tests
 ├── analyses/
@@ -534,6 +546,7 @@ ons_data/
 - Airflow orchestration: a daily DAG running each step in the Docker image, one pipeline run id per DAG run, retries counted by latest attempt, alerts checked at the end.
 - Operating stage of each generation entity, derived from its generation history (the ANEEL status and EPE phase do not separate it), with a capacity factor for plants in operation.
 - Grafana pipeline monitoring dashboard (runs, step durations, dbt results, alerts, data freshness), fed from Postgres after every run and declared as a dbt exposure.
+- Current state of the data: `is_current_hour` / `is_current_day` flags on the facts, and a Grafana current generation dashboard (plant map colored by MW, by fuel type, table) for the operations team.
 
 ## Project Goal
 

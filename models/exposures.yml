@@ -22,3 +22,20 @@ exposures:
     owner:
       name: Tayzer
 
+
+  - name: current_generation
+    label: Current generation
+    type: dashboard
+    maturity: medium
+    url: http://localhost:3000/d/ons-generation
+    description: >
+      Grafana dashboard (grafana/dashboards/generation_current.json) for the
+      operations team: generation at the latest hour published by ONS on a map
+      of the plants, colored by generation (MW), by fuel type and as a table.
+      rpt_generation_current_map is copied to the Grafana stack's Postgres at
+      the end of every run (pipeline/monitoring_sync.py); the URL works while
+      the stack runs locally.
+    depends_on:
+      - ref('rpt_generation_current_map')
+    owner:
+      name: Tayzer

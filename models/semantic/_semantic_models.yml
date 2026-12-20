@@ -42,6 +42,10 @@ semantic_models:
       - name: is_value_missing
         type: categorical
         expr: is_val_power_generation_missing
+      - name: is_current_hour
+        type: categorical
+        description: True for the latest hour published by ONS (the current state).
+        expr: is_current_hour
     measures:
       - name: generation_mwh
         description: Sum of hourly generation (MWmed over one hour = MWh).
