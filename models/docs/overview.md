@@ -23,6 +23,7 @@ Reporting tables (`reporting` schema), every attribute pre-joined for BI tools:
 | `rpt_generation_daily` | generation entity × day | trends: daily generation, capacity factor |
 | `rpt_generation_current` | generation entity reporting in the last 7 days | operations: last reported hour, load factor, entities lagging behind |
 | `rpt_plant_locations` | generation entity | maps: coordinates, or state for entities without one |
+| `rpt_generation_current_map` | generation entity | the current-generation map (Grafana): current generation with a point for every entity |
 
 For metric questions ("total generation by fuel type and month"), use the
 **semantic layer** (`models/semantic/`): MetricFlow writes the joins, including
@@ -31,7 +32,8 @@ the SCD2 version join.
 Join the fact to the generation dimension on `cod_generation_entity_version_key`,
 and to `dim_time` on `dtm_power_generation = dtm_date`. Daily tables join `dim_date`
 on `dte_date`. Filter `dim_generation_entity.is_last_hour_reported` for the entities
-currently reporting.
+currently reporting, or `fct_power_generation.is_current_hour` for the rows of the
+latest published hour (the current state; `is_current_day` on the daily fact).
 
 ## Layers
 

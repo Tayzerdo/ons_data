@@ -1,0 +1,637 @@
+{
+  "uid": "ons-generation",
+  "title": "ons_data current generation",
+  "description": "Generation at the latest hour published by ONS, on a map of the plants. Data copied from DuckDB at the end of every run (pipeline/monitoring_sync.py, from reporting.rpt_generation_current_map).",
+  "tags": [
+    "ons_data",
+    "generation"
+  ],
+  "timezone": "browser",
+  "editable": false,
+  "graphTooltip": 0,
+  "refresh": "1m",
+  "schemaVersion": 41,
+  "version": 1,
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "timepicker": {
+    "hidden": true
+  },
+  "links": [
+    {
+      "title": "Pipeline monitoring",
+      "type": "link",
+      "url": "/d/ons-pipeline",
+      "icon": "dashboard"
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "scope",
+        "label": "Entities",
+        "type": "custom",
+        "query": "Latest hour only : latest,All active entities : all",
+        "current": {
+          "text": "Latest hour only",
+          "value": "latest"
+        },
+        "options": [
+          {
+            "text": "Latest hour only",
+            "value": "latest",
+            "selected": true
+          },
+          {
+            "text": "All active entities",
+            "value": "all",
+            "selected": false
+          }
+        ],
+        "description": "Latest hour only: entities published for the latest hour (the current state). All active entities: every entity active in the last 7 days, at its last reported hour.",
+        "hide": 0,
+        "multi": false,
+        "includeAll": false
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Current state",
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Latest published hour",
+      "description": "Latest hour published by ONS for any entity (Bras\u00edlia time). The current hour of the data, not the wall clock: ONS publishes about a day behind.",
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ons-monitoring"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ons-monitoring"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT to_char(max(dtm_latest_hour), 'YYYY-MM-DD HH24:MI') || ' BRT' AS latest FROM reporting.generation_current_map"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^latest$/"
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Generation, latest hour",
+      "description": "Sum of generation at the latest published hour (entities already published for it).",
+      "gridPos": {
+        "x": 6,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ons-monitoring"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ons-monitoring"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT sum(val_generation_mw) AS mw FROM reporting.generation_current_map WHERE is_last_hour_reported"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          },
+          "unit": "megwatt"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^mw$/"
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Entities at latest hour",
+      "description": "Entities published for the latest hour, out of those active in the last 7 days. ONS publishes the latest day in parts: a low share means the hour is still coming in.",
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ons-monitoring"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ons-monitoring"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT count(*) FILTER (WHERE is_last_hour_reported) || ' of ' || count(*) AS entities FROM reporting.generation_current_map"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^entities$/"
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Last sync",
+      "description": "When the data was copied from DuckDB, at the end of the last pipeline run.",
+      "gridPos": {
+        "x": 18,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ons-monitoring"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ons-monitoring"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT dtm_synced AS synced FROM monitoring.data_freshness"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "unit": "dateTimeFromNow"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^synced$/"
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 6,
+      "type": "geomap",
+      "title": "Generation map",
+      "description": "One point per generation entity, colored and sized by its generation (MW) at its last reported hour. Plants without a coordinate (aggregated groups, unlocated plants) sit at the center of their state. Grey: under 1 MW.",
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 15,
+        "h": 20
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ons-monitoring"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ons-monitoring"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT dsc_plant_name AS plant, dsc_fuel_type AS fuel, dsc_plant_type AS type, id_state AS state, dsc_operating_stage AS stage, val_generation_mw AS generation_mw, val_load_factor AS load_factor, to_char(dtm_last_reported_hour, 'YYYY-MM-DD HH24:MI') AS last_hour, num_hours_behind AS hours_behind, dsc_location_precision AS location, val_latitude AS latitude, val_longitude AS longitude FROM reporting.generation_current_map WHERE ('${scope}' = 'all' OR is_last_hour_reported) ORDER BY val_generation_mw NULLS FIRST"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#8e8e8e",
+                "value": null
+              },
+              {
+                "color": "#73bf69",
+                "value": 1
+              },
+              {
+                "color": "#37872d",
+                "value": 50
+              },
+              {
+                "color": "#fade2a",
+                "value": 200
+              },
+              {
+                "color": "#ff9830",
+                "value": 1000
+              },
+              {
+                "color": "#e02f44",
+                "value": 5000
+              }
+            ]
+          },
+          "decimals": 1
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "generation_mw"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "megwatt"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "load_factor"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "view": {
+          "id": "coords",
+          "lat": -14.5,
+          "lon": -52,
+          "zoom": 4,
+          "allLayers": true
+        },
+        "controls": {
+          "showZoom": true,
+          "mouseWheelZoom": true,
+          "showAttribution": true
+        },
+        "tooltip": {
+          "mode": "details"
+        },
+        "basemap": {
+          "type": "default",
+          "name": "Basemap",
+          "config": {}
+        },
+        "layers": [
+          {
+            "type": "markers",
+            "name": "Generation (MW)",
+            "tooltip": true,
+            "location": {
+              "mode": "coords",
+              "latitude": "latitude",
+              "longitude": "longitude"
+            },
+            "config": {
+              "showLegend": true,
+              "style": {
+                "color": {
+                  "field": "generation_mw",
+                  "fixed": "dark-green"
+                },
+                "size": {
+                  "field": "generation_mw",
+                  "fixed": 5,
+                  "min": 4,
+                  "max": 20
+                },
+                "opacity": 0.75,
+                "symbol": {
+                  "mode": "fixed",
+                  "fixed": "img/icons/marker/circle.svg"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": 7,
+      "type": "bargauge",
+      "title": "Generation by fuel type",
+      "description": "Generation (MW) per fuel type, same scope as the map.",
+      "gridPos": {
+        "x": 15,
+        "y": 5,
+        "w": 9,
+        "h": 20
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ons-monitoring"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ons-monitoring"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT coalesce(dsc_fuel_type, 'Unknown') AS fuel, sum(val_generation_mw) AS generation_mw FROM reporting.generation_current_map WHERE ('${scope}' = 'all' OR is_last_hour_reported) GROUP BY 1 ORDER BY 2 DESC NULLS LAST"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "megwatt",
+          "decimals": 0,
+          "min": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#8e8e8e",
+                "value": null
+              },
+              {
+                "color": "#73bf69",
+                "value": 1
+              },
+              {
+                "color": "#37872d",
+                "value": 50
+              },
+              {
+                "color": "#fade2a",
+                "value": 200
+              },
+              {
+                "color": "#ff9830",
+                "value": 1000
+              },
+              {
+                "color": "#e02f44",
+                "value": 5000
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": true,
+          "calcs": [],
+          "fields": "/^generation_mw$/"
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "valueMode": "color",
+        "namePlacement": "left",
+        "sizing": "auto"
+      }
+    },
+    {
+      "id": 8,
+      "type": "table",
+      "title": "Plants by generation",
+      "description": "Every entity in scope, highest generation first. hours_behind > 0: the entity has not been published for the latest hour yet.",
+      "gridPos": {
+        "x": 0,
+        "y": 25,
+        "w": 24,
+        "h": 12
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ons-monitoring"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ons-monitoring"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT dsc_plant_name AS plant, dsc_fuel_type AS fuel, dsc_plant_type AS type, dsc_subsystem_name AS subsystem, id_state AS state, dsc_operating_stage AS stage, val_generation_mw AS generation_mw, val_authorized_power_mw AS authorized_mw, val_load_factor AS load_factor, to_char(dtm_last_reported_hour, 'YYYY-MM-DD HH24:MI') AS last_hour, num_hours_behind AS hours_behind, dsc_location_precision AS location FROM reporting.generation_current_map WHERE ('${scope}' = 'all' OR is_last_hour_reported) ORDER BY val_generation_mw DESC NULLS LAST"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 1
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "generation_mw"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "megwatt"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#8e8e8e",
+                      "value": null
+                    },
+                    {
+                      "color": "#73bf69",
+                      "value": 1
+                    },
+                    {
+                      "color": "#37872d",
+                      "value": 50
+                    },
+                    {
+                      "color": "#fade2a",
+                      "value": 200
+                    },
+                    {
+                      "color": "#ff9830",
+                      "value": 1000
+                    },
+                    {
+                      "color": "#e02f44",
+                      "value": 5000
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "authorized_mw"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "megwatt"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "load_factor"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    }
+  ]
+}

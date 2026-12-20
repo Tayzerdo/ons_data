@@ -45,3 +45,19 @@ saved_queries:
         - reporting_entities
       group_by:
         - TimeDimension('metric_time', 'day')
+
+  - name: current_generation_by_subsystem
+    label: Current generation by subsystem
+    description: >
+      Generation at the latest hour published by ONS, per electrical subsystem:
+      the current state for operations. Only entities already published for
+      that hour are counted (ONS publishes the latest day in parts).
+    query_params:
+      metrics:
+        - total_generation_mwh
+        - reporting_entities
+      group_by:
+        - TimeDimension('metric_time', 'hour')
+        - Dimension('generation_entity__subsystem_name')
+      where:
+        - "{{ Dimension('generation_observation__is_current_hour') }} = true"
