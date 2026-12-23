@@ -1,3 +1,7 @@
+{#- A view (reporting is otherwise tables): no dashboard or exposure reads it, and
+    summing rpt_generation_daily takes under a second. -#}
+{{ config(materialized='view') }}
+
 {#
     Grain: one day x fuel type x plant type x subsystem x state x entity category.
 
