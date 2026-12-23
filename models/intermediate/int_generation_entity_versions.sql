@@ -9,6 +9,13 @@
     the attributes, a change A -> B -> A produces three versions, so version
     periods never overlap.
 
+    Built from int_generation_entity_file_runs (runs of unchanged attributes
+    within each source file, built incrementally) instead of the hourly rows:
+    consecutive runs of an entity are merged when their attributes are equal,
+    which joins a version that spans several monthly files. Within a file,
+    consecutive runs always differ, so the result is the same as running
+    gaps-and-islands over every hour.
+
     Names are labels, not analytical attributes, and are type 1:
     - the plant name is the entity's latest name on every version (ONS renames
       plants often, e.g. 'jorge lacerda iv' -> 'jorge lacerda c' ->
@@ -16,35 +23,10 @@
     - subsystem and state names keep the latest name within each version
       (ONS republished them differently for single months, e.g. 'SME SUDESTE').
 #}
-with generation as (
+with runs as (
 
-    select
-        cod_generation_entity_key,
-        dtm_power_generation,
-        id_ons_plant,
-        id_aneel_generation_enterprise,
-        dsc_plant_name,
-        dsc_plant_type,
-        dsc_fuel_type,
-        cod_operational_modality,
-        id_subsystem,
-        dsc_subsystem_name,
-        id_state,
-        dsc_state_name
-    from {{ ref('stg_power_generation') }}
-
-),
-
-hashed as (
-
-    select
-        *,
-        {{ dbt_utils.generate_surrogate_key([
-            'id_ons_plant', 'id_aneel_generation_enterprise',
-            'dsc_plant_type', 'dsc_fuel_type', 'cod_operational_modality',
-            'id_subsystem', 'id_state'
-        ]) }} as cod_attribute_hash
-    from generation
+    select *
+    from {{ ref('int_generation_entity_file_runs') }}
 
 ),
 
@@ -55,12 +37,12 @@ flagged as (
         case
             when cod_attribute_hash is distinct from lag(cod_attribute_hash) over (
                 partition by cod_generation_entity_key
-                order by dtm_power_generation
+                order by dtm_run_from
             )
                 then 1
             else 0
         end as is_version_start
-    from hashed
+    from runs
 
 ),
 
@@ -70,7 +52,7 @@ numbered as (
         *,
         sum(is_version_start) over (
             partition by cod_generation_entity_key
-            order by dtm_power_generation
+            order by dtm_run_from
             rows between unbounded preceding and current row
         ) as num_version
     from flagged
@@ -79,7 +61,8 @@ numbered as (
 
 versions as (
 
-    -- hashed attributes are constant within a version, min() just picks them
+    -- hashed attributes are constant within a version, min() just picks them;
+    -- the latest name of a version is the name of its latest run
     select
         cod_generation_entity_key,
         num_version,
@@ -89,11 +72,11 @@ versions as (
         min(dsc_fuel_type) as dsc_fuel_type,
         min(cod_operational_modality) as cod_operational_modality,
         min(id_subsystem) as id_subsystem,
-        arg_max(dsc_subsystem_name, dtm_power_generation) as dsc_subsystem_name,
+        arg_max(dsc_subsystem_name, dtm_run_to) as dsc_subsystem_name,
         min(id_state) as id_state,
-        arg_max(dsc_state_name, dtm_power_generation) as dsc_state_name,
-        min(dtm_power_generation) as dtm_valid_from,
-        max(dtm_power_generation) as dtm_last_generation
+        arg_max(dsc_state_name, dtm_run_to) as dsc_state_name,
+        min(dtm_run_from) as dtm_valid_from,
+        max(dtm_run_to) as dtm_last_generation
     from numbered
     group by cod_generation_entity_key, num_version
 
@@ -104,8 +87,8 @@ latest_names as (
 
     select
         cod_generation_entity_key,
-        arg_max(dsc_plant_name, dtm_power_generation) as dsc_plant_name
-    from generation
+        arg_max(dsc_plant_name, dtm_run_to) as dsc_plant_name
+    from runs
     group by cod_generation_entity_key
 
 )
