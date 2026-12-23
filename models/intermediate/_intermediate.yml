@@ -12,6 +12,32 @@ models:
   - name: int_generation_entity_versions
     description: SCD2 versions of generation entities built with gaps-and-islands.
 
+  - name: int_generation_entity_file_runs
+    description: >
+      Runs of hours with unchanged analytical attributes of a generation entity,
+      within one source file. Incremental by source file; int_generation_entity_versions
+      merges them into versions.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - cod_generation_entity_key
+              - source_file
+              - num_file_run
+    columns:
+      - name: cod_generation_entity_key
+        data_tests:
+          - not_null
+      - name: source_file
+        data_tests:
+          - not_null
+      - name: dtm_run_from
+        data_tests:
+          - not_null
+      - name: dtm_run_to
+        data_tests:
+          - not_null
+
   - name: int_generation_entity_plant_match
     description: Best production plant match for each generation entity.
     columns:

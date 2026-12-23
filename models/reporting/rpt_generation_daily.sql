@@ -1,3 +1,7 @@
+{#- A view (reporting is otherwise tables): no dashboard or exposure reads it, a full
+    read takes under a second, and a table copy took ~180 MiB of disk. -#}
+{{ config(materialized='view') }}
+
 {#
     Grain: one generation entity per day.
 
