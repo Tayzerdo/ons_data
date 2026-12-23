@@ -1,13 +1,48 @@
 {#
-    Materialized as a table (staging is otherwise views): deduplication scans
-    the whole source once per build, instead of once per downstream model and test.
+    Incremental by source file (staging is otherwise views). Rebuilding the whole
+    source deduplicates ~88M rows in one aggregation, which spills tens of GB to
+    disk; ingestion only ever replaces whole files, so only those are rebuilt.
+
+    Per-file rebuilds give the same result as a full rebuild: every column is
+    derived from its own row, and source_file and source_etag are part of the
+    deduplication key, so rows are never merged across files.
+
+    - A file is rebuilt when its (source_file, source_etag) pair is not in this
+      table yet, i.e. it is new or ingestion reloaded it with a new ETag.
+    - delete+insert on source_file replaces every row of a rebuilt file.
+    - The post-hook drops files that are no longer in raw, so this table always
+      matches the full rebuild of raw.
+
+    Changing the SQL below does not rewrite files already built: run
+    `dbt build --full-refresh -s stg_power_generation` after a logic change.
+    on_schema_change='fail' stops a column change from passing silently.
 #}
-{{ config(materialized='table') }}
+{{ config(
+    materialized='incremental',
+    incremental_strategy='delete+insert',
+    unique_key='source_file',
+    on_schema_change='fail',
+    post_hook="
+        delete from {{ this }}
+        where source_file not in (
+            select distinct source_file from {{ source('ons_raw', 'generation') }}
+        )
+    "
+) }}
 
 with source as (
 
     select *
-    from {{ source('ons_raw', 'generation') }}
+    from {{ source('ons_raw', 'generation') }} as raw_generation
+
+    {% if is_incremental() %}
+    where not exists (
+        select 1
+        from (select distinct source_file, source_etag from {{ this }}) as built
+        where built.source_file = raw_generation.source_file
+          and built.source_etag is not distinct from raw_generation.source_etag
+    )
+    {% endif %}
 
 ),
 
